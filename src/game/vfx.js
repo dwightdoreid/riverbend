@@ -58,8 +58,12 @@ export function wreck(e) {
   if (!e?.g || q() < .5 && live.filter(l => l.kind === 'wreck').length >= 3) return;
   const old = live.filter(l => l.kind === 'wreck'); if (old.length >= 8) old[0].life = Math.min(old[0].life, .5);
   const c = e.g.clone(true);
-  c.traverse(o => { if (o.isMesh) { o.material = charMat; o.castShadow = false; } else if (o.isLight) o.visible = false; });
-  for (const o of [...c.children]) if (o.material?.transparent) o.visible = false;   // sensor cones, beams
+  // Hide see-through parts (sensor cones, heal beams, shields) before charring the rest: once
+  // they wear the opaque char material they would show as big black wedges and sheets.
+  c.traverse(o => {
+    if (o.isLight) o.visible = false;
+    else if (o.isMesh) { if ([].concat(o.material).some(m => m?.transparent)) o.visible = false; else { o.material = charMat; o.castShadow = false; } }
+  });
   c.visible = true; c.position.copy(e.g.position); c.rotation.copy(e.g.rotation);
   const fall = Math.max(0, (e.type.hover ?? 0) + (e.elev > 1 ? e.elev : 0));
   add(c, 9, 'wreck', { fall, y0: c.position.y, tilt: new THREE.Vector3((Math.random() - .5) * .9, 0, (Math.random() - .5) * .9), t: 0, puffIn: 0, center: e.type.centerY ?? 1 });
