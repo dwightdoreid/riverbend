@@ -4,6 +4,7 @@ import { THREE } from '../engine/three.js';
 import { box, cyl, rod, geo, mesh, glowMats, sign } from '../engine/builders.js';
 import { G } from './state.js';
 import { addMover, block, addSolid, castSolid } from './world.js';
+import { markNavDirty } from './nav.js';
 import { sound } from '../engine/audio.js';
 import { showHit } from '../ui/hud.js';
 import { districtLit } from './blackout.js';
@@ -109,7 +110,7 @@ const PROP_TYPES = {
     box(g, 0, 2.62, -2.5, .5, .14, .3, beacon);                                                // amber beacon
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     const box3 = new THREE.Box3();
-    const mover = addMover({ circles: [{ x: 0, z: 0, r: 1.45 }, { x: 0, z: 0, r: 1.45 }, { x: 0, z: 0, r: 1.45 }], box: box3 });
+    const mover = addMover({ circles: [{ x: 0, z: 0, r: 1.45 }, { x: 0, z: 0, r: 1.45 }, { x: 0, z: 0, r: 1.45 }], box: box3, moves: true });
     const prop = {
       root, mover, pos: new THREE.Vector3(def.at[0], 1.6, def.at[1]), yaw: def.yaw ?? 0,
       setPose(x, z, yaw) {
@@ -149,7 +150,7 @@ const PROP_TYPES = {
     rod(g, [0, 3.6, -6], [0, 5.5, -4.5], .05, 'steel', 6); rod(g, [-.8, 5.5, -4.5], [.8, 5.5, -4.5], .05, 'steel', 6);   // pantograph
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     const box3 = new THREE.Box3(), N = 12, halfL = 9.2;
-    const mover = addMover({ circles: Array.from({ length: N }, () => ({ x: 0, z: 0, r: 1.55 })), box: box3 });
+    const mover = addMover({ circles: Array.from({ length: N }, () => ({ x: 0, z: 0, r: 1.55 })), box: box3, moves: true });
     const prop = {
       root, mover, pos: new THREE.Vector3(def.at[0], 1.8, def.at[1]), yaw: def.yaw ?? 0,
       setPose(x, z, yaw) {
@@ -384,7 +385,7 @@ const PROP_TYPES = {
     box(g, 5.3, 1.2, 1.2, .5, .9, .5, 'amber');                                           // coupler cabinet
     const at = new THREE.Vector3(def.at[0], 0, def.at[1]), to = new THREE.Vector3(...(def.to ? [def.to[0], 0, def.to[1]] : [def.at[0], 0, def.at[1]]));
     const circles = [-4.5, -1.5, 1.5, 4.5].map(() => ({ x: 0, z: 0, r: 1.35 })), box3 = new THREE.Box3();
-    const mover = addMover({ circles, box: box3 });
+    const mover = addMover({ circles, box: box3, moves: true });
     const place = p => {
       g.position.copy(p); prop.pos.set(p.x, 1.2, p.z + 2.2);
       [-4.5, -1.5, 1.5, 4.5].forEach((o, i) => { circles[i].x = p.x + o; circles[i].z = p.z; });
@@ -674,7 +675,7 @@ export function spawnProps(defs) {
   for (const def of defs) {
     const p = Object.assign(PROP_TYPES[def.type](G.dynRoot, def), { id: def.id, type: def.type, label: def.label, use: def.use ?? null, used: false });
     const setStyle = p.setStyle;
-    p.setStyle = s => { p.style = s; setStyle(s); };
+    p.setStyle = s => { p.style = s; setStyle(s); if (p.mover) markNavDirty(); };   // doors, barricades, wrecks change the routes
     p.setStyle(def.style ?? DEFAULT_STYLE[def.type]);
     G.props[def.id] = p;
     // Props with health (generators...) take damage from machine fire and can be repaired.

@@ -64,7 +64,8 @@ src/
     gunmodels.js      weapon models with gloved hands (and hands-free copies for teammates)
     machinemodels.js  machine models (templates cloned per machine), walking legs, wheels, damage smoke
     bossmodels.js     boss models: Warden shutters, Ironwalker legs and kneel, Core rings and pylons
-    nav.js            walkability grid + A* pathfinding for machines
+    nav.js            walkability grid + A* pathfinding for machines (includes mission props; rebuilt when doors,
+                      barricades or vehicles change; straightened routes must clear a machine's body)
     avatars.js        teammates' jointed bodies (walk, crouch, aim, downed) and name tags
     turrets.js        deployable auto-turrets
     blackout.js       rolling-blackout districts (lit/dark schedule, visibility)

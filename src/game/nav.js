@@ -1,19 +1,31 @@
-// Navigation grid + A* pathfinding for enemies. Built once per level from the walk
-// collisions, so machines can route around buildings and equipment instead of stalling
-// against them.
+// Navigation grid + A* pathfinding for enemies, built from the walk collisions so machines can
+// route around buildings and equipment instead of stalling against them. It includes the
+// mission's solid props (doors, barricades, generators...): any prop style change marks it dirty
+// and it's rebuilt on the next path request. Props that drive around (trucks, trains, wagons:
+// mover.moves) are included where they stand; once one has moved, the grid is rebuilt at most every
+// 1.5 s, so a parked train blocks routes and a moving truck doesn't leave a phantom behind.
 import { THREE } from '../engine/three.js';
 import { world, moveBlocked } from './world.js';
 
-const CELL = 1, CLEARANCE = .32;
-const nav = { grid: null, w: 0, h: 0, ox: 0, oz: 0 };
+const CELL = 1, CLEARANCE = .32, BODY = .22;   // BODY: the machines' collision radius (bots.js botMove)
+const nav = { grid: null, w: 0, h: 0, ox: 0, oz: 0, dirty: false, sig: 0, builtAt: 0 };
+
+export function markNavDirty() { nav.dirty = true; }
+// Where the moving props stood when the grid was built.
+const movingSig = () => { let s = 0; for (const m of world.movers) if (m.moves && m.enabled) for (const c of m.circles) s += c.x * 1.7 + c.z; return Math.round(s * 4); };
+const fresh = () => {
+  if (nav.dirty || (movingSig() !== nav.sig && performance.now() - nav.builtAt > 1500)) buildNav();
+};
+const blocked = (x, z, r) => moveBlocked(x, z, r);   // walls, solids and every enabled mover
 
 export function buildNav() {
+  nav.dirty = false; nav.sig = movingSig(); nav.builtAt = performance.now();
   const b = world.bounds;
   nav.ox = -b.x; nav.oz = -b.z;
   nav.w = Math.floor(2 * b.x / CELL) + 1; nav.h = Math.floor(2 * b.z / CELL) + 1;
   nav.grid = new Uint8Array(nav.w * nav.h);
   for (let j = 0; j < nav.h; j++) for (let i = 0; i < nav.w; i++) {
-    nav.grid[j * nav.w + i] = moveBlocked(nav.ox + i * CELL, nav.oz + j * CELL, CLEARANCE) ? 1 : 0;
+    nav.grid[j * nav.w + i] = blocked(nav.ox + i * CELL, nav.oz + j * CELL, CLEARANCE) ? 1 : 0;
   }
 }
 
@@ -30,13 +42,20 @@ function nearestOpen(i, j) {
   return null;
 }
 
-/** True when a straight walk from a to b stays on open cells. */
+/** True when a straight walk from a to b stays on open cells and a machine's body clears every
+ *  obstacle along it (the cell test alone lets straightened routes clip corners). */
 export function walkable(a, b) {
   if (!nav.grid) return true;
+  fresh();
   const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / (CELL * .5));
   for (let k = 1; k <= n; k++) {
     const t = k / n;
     if (!open(cellX(a.x + (b.x - a.x) * t), cellZ(a.z + (b.z - a.z) * t))) return false;
+  }
+  const m = Math.ceil(d / .3);
+  for (let k = 1; k < m; k++) {
+    const t = k / m;
+    if (blocked(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, BODY)) return false;
   }
   return true;
 }
@@ -53,6 +72,7 @@ const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], 
 /** A* path from `from` to `to` as a list of waypoints (smoothed), or null. */
 export function findPath(from, to, maxExpand = 6000) {
   if (!nav.grid) return null;
+  fresh();
   const s = nearestOpen(cellX(from.x), cellZ(from.z)), g = nearestOpen(cellX(to.x), cellZ(to.z));
   if (!s || !g) return null;
   ensureBuffers();
