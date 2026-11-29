@@ -140,8 +140,10 @@ export default {
     },
     {
       type: 'survive', name: '02 / Hold the yard', sub: 'Feeder 7 picking up load', time: 40,
-      onStart: [{ do: 'spawn', alert: 'yard', feed: 'Halvard is sending everything at Kelso Street', enemies: [
-        { type: 'skimmer', at: [-30, -31] }, { type: 'skimmer', at: [10, -31] }, { type: 'sentry', at: [0, -31] }, { type: 'lineman', at: [-4, -31] },
+      // Three waves, mostly from where the yard is safe to cross (the south fence and the dead,
+      // earthed west lane), so they reach you instead of frying in the live Feeder 7 bay.
+      onStart: [{ do: 'spawn', alert: 'cb7', feed: 'Halvard is sending everything at Kelso Street', enemies: [
+        { type: 'sentry', at: [12, 31] }, { type: 'sentry', at: [-8, 31] }, { type: 'skimmer', at: [4, 31] }, { type: 'lineman', at: [-27, -20] },
       ] }],
       onComplete: [
         { do: 'radio', who: MARA, text: 'Feeder 7 is carrying the north side. Port Calder North has power.' },
@@ -158,10 +160,27 @@ export default {
     ] },
     { id: 'in1-isolated', when: { locked: 'ISO-IN1' }, do: [
       { do: 'radio', who: JUNO, text: 'Incomer side isolated. Bus 1 still connects to Feeder 7\'s bay through ISO 7-1, down by the gate. Open that and lock it, or your earth will reach further than you think.' },
+      { do: 'spawn', alert: 'isoIn1', feed: 'Machines through the north fence', enemies: [{ type: 'sentry', at: [6, -31] }, { type: 'lineman', at: [10, -31] }, { type: 'skimmer', at: [2, -31] }] },
+    ] },
+    { id: 'iso71-open', when: { breaker: ['ISO 7-1', false] }, do: [
+      { do: 'spawn', alert: 'iso71', feed: 'Skimmers at the south-east fence', enemies: [{ type: 'skimmer', at: [14, 31] }, { type: 'skimmer', at: [10, 31] }, { type: 'sentry', at: [12, 30] }] },
+    ] },
+    { id: 'b1-proven', when: { style: ['tpB1', 'dead'] }, do: [
+      { do: 'spawn', alert: 'tpB1', feed: 'Spotter over the north yard', enemies: [{ type: 'spotter', at: [0, -30] }, { type: 'sentry', at: [-4, -31] }] },
     ] },
     { id: 'b1-earthed', when: { breaker: ['ES-B1', true] }, do: [
       { do: 'radio', who: JUNO, text: 'Earth on Bus 1. Lock it on. Then ISO 7-2 and CB7 bring Feeder 7 back from Bus 2.' },
       { do: 'spawn', alert: 'esB1', feed: 'Sentries at the west gate', enemies: [{ type: 'sentry', at: [-30, 30] }, { type: 'lineman', at: [-28, 30] }] },
+    ] },
+    { id: 'hold-2', when: { hold: 12 }, do: [
+      { do: 'spawn', alert: 'cb7', feed: 'Bulwark at the south-west gate', enemies: [{ type: 'bulwark', at: [-24, 30] }, { type: 'skimmer', at: [-12, 31] }, { type: 'skimmer', at: [14, 30] }] },
+    ] },
+    { id: 'hold-3', when: { hold: 25 }, do: [
+      { do: 'radio', who: MARA, text: 'Last push. Fifteen seconds and Feeder 7 is carrying the load on its own. Hold!' },
+      { do: 'spawn', alert: 'cb7', feed: 'More machines down the west lane', enemies: [{ type: 'spotter', at: [-25, -10] }, { type: 'lineman', at: [-28, -4] }, { type: 'sentry', at: [-26, 2] }, { type: 'bulwark', at: [6, 31] }] },
+    ] },
+    { id: 'iso72-closed', when: { breaker: ['ISO 7-2', true] }, do: [
+      { do: 'spawn', alert: 'iso72', feed: 'Bulwark at the north-east fence', enemies: [{ type: 'bulwark', at: [14, -31] }, { type: 'skimmer', at: [10, -31] }, { type: 'skimmer', at: [6, -31] }] },
     ] },
     { id: 'f7-live', when: { live: ['f7', true] }, do: [
       { do: 'radio', who: MARA, text: 'Feeder 7 is energised. The south bay is live now; stay out of it, and let them walk into it.' },

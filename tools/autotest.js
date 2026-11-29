@@ -481,8 +481,10 @@ async function mission08() {
   check('ISO 7-2 closes onto the dead stub safely', SW.isClosed('ISO 7-2'));
   at('cb7'); await holdE(1.6); await waitSim(.4);
   check('CB7 closed -> Feeder 7 live from Bus 2, objective done + checkpoint', SW.nodeLive('f7') && liveAt(V(0, 12)) && S().objective === 1 && G.checkpoint?.name === 'Station switched', S().objective + ' ' + G.checkpoint?.name);
+  const waves = ['in1-open', 'in1-isolated', 'iso71-open', 'b1-proven', 'b1-earthed', 'iso72-closed', 'f7-live'];
+  check('a wave between each stage of the switching', waves.every(w => G.fired.has(w)), waves.filter(w => !G.fired.has(w)).join(',') || 'all');
   G.objState.hold = 39.7; teleport(0, 28); await waitSim(3);
-  check('hold while Feeder 7 picks up load -> mission won', S().status === 'won', S().status);
+  check('hold while Feeder 7 picks up load -> mission won, with two more waves during the hold', S().status === 'won' && G.fired.has('hold-2') && G.fired.has('hold-3'), S().status);
 
   // Replay: earth Bus 1 with CB-IN1 open but not locked and ISO-IN1 still closed, and Halvard's
   // remote close backfeeds the earth: the station trips and the mission fails.
