@@ -761,6 +761,10 @@ async function mission15() {
   for (const e of G.enemies) if (!e.dead) { e.memory = 0; e.state = 'patrol'; e.target = null; e.visible = false; }
   G.stealth.meter = 0;
 
+  // Take down the guards posted between the west door and the security room first, as a player
+  // would. Otherwise whether one has the terminal or the door in view depends on how far they walked
+  // during the frame-counted steps above (the frame rate), and the detection meter races them.
+  for (const e of G.enemies) if (!e.dead && e.def.guard && e.home.x < 10) damageEnemy(e, 1e6, false, G.local);
   teleport(15, 13.2); await holdE(2.7);
   check('security terminal loops every camera', ['camCorW', 'camCorE', 'camLobby', 'camServer', 'camOffices'].every(id => G.props[id].style === 'off') && G.props.secTerm.used);
 

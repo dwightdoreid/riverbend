@@ -137,7 +137,7 @@ def main():
     proc, profile, cdp = launch(url)
     try:
         report = None
-        deadline = time.time() + 400
+        deadline = time.time() + 720   # headless Chrome renders on the CPU; the full campaign run takes ~8 min
         while time.time() < deadline:
             title = cdp.eval('document.title') or ''
             if title.startswith('AUTOTEST'):

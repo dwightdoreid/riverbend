@@ -64,20 +64,30 @@ TEX.fabric = () => {
   }
   return normalMap(h, n, 1.6);
 };
+/** Hazard stripes (a colour map): amber and near-black diagonals. */
+TEX.hazard = () => {
+  const n = 128, [c, x] = canvas(n); x.fillStyle = '#1b1c1d'; x.fillRect(0, 0, n, n); x.fillStyle = '#d99a2b';
+  for (let k = -n; k < n * 2; k += 64) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + 32, 0); x.lineTo(k + 32 - n, n); x.lineTo(k - n, n); x.fill(); }
+  return texture(c, true);
+};
 const texCache = {};
-const tex = (name, rep) => { const t = (texCache[name] ??= TEX[name]()).clone(); t.needsUpdate = true; t.repeat.set(rep, rep); return t; };
+const tex = (name, rep) => { const base = (texCache[name] ??= TEX[name]()), t = base.clone(); t.colorSpace = base.colorSpace; t.needsUpdate = true; t.repeat.set(rep, rep); return t; };
+/** The shared wear map, for materials made elsewhere (e.g. each machine's body). */
+export const wearMap = (rep = 4) => tex('wear', rep);
 
 // ------------------------------------------------------------------ materials
 
-/** Every material made here, so the viewmodel can scale reflections with the mission's light. */
+/** Materials for the first-person weapon, so the viewmodel can scale reflections with the mission's light. */
 export const forged = [];
 /** opts: color, metal, rough, wear (tiles per metre, 0 = none), normal ('stipple' | 'fabric'),
- *  normalRep, normalScale, emissive, glow (emissive intensity), env (reflection strength). */
-export function pbr({ color, metal = 0, rough = .6, wear = 6, normal = null, normalRep = 20, normalScale = .6, emissive = 0, glow = 0, env = 1, ...rest } = {}) {
+ *  normalRep, normalScale, map ('hazard'), mapRep, emissive, glow (emissive intensity),
+ *  env (reflection strength), view (false: a world material, not lit with the weapon). */
+export function pbr({ color = 0xffffff, metal = 0, rough = .6, wear = 6, normal = null, normalRep = 20, normalScale = .6, map = null, mapRep = 4, emissive = 0, glow = 0, env = 1, view = true, ...rest } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, emissive, emissiveIntensity: glow, ...rest });
   if (wear) m.roughnessMap = tex('wear', wear);
   if (normal) { m.normalMap = tex(normal, normalRep); m.normalScale.set(normalScale, normalScale); }
-  m.userData.env = env; forged.push(m); return m;
+  if (map) m.map = tex(map, mapRep);
+  m.userData.env = env; if (view) forged.push(m); return m;
 }
 /** An unlit glowing material (LEDs, coils, reticles): not affected by light or tone mapping. */
 export function lit(color, k = 1) {
@@ -141,13 +151,16 @@ export function tube(g, pts, r, m) {
 // ------------------------------------------------------------------ markings and displays
 
 /** Text markings on a small plane (pass rotY to face it; -PI/2 faces the -x side). */
-export function decal(g, text, x, y, z, w, h, { rotY = -Math.PI / 2, color = '#b9c4c0', font = '700 40px "Inter", system-ui, sans-serif', align = 'left' } = {}) {
+const decalMats = new Map();
+export function decal(g, text, x, y, z, w, h, { rotY = -Math.PI / 2, color = '#b9c4c0', font = '700 40px "Inter", system-ui, sans-serif', align = 'left', view = true } = {}) {
+  const key = [text, w, h, color, font, align, view].join('|');
+  if (decalMats.has(key)) { const o = add(g, new THREE.PlaneGeometry(w, h), decalMats.get(key), x, y, z); o.rotation.y = rotY; return o; }
   const [c, cx] = canvas(512); c.height = Math.max(16, Math.round(512 * h / w));
   cx.fillStyle = color; cx.font = font; cx.textBaseline = 'middle'; cx.textAlign = align;
   cx.fillText(text, align === 'left' ? 8 : c.width / 2, c.height / 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
-  forged.push(m); m.userData.env = 1;
+  if (view) forged.push(m); m.userData.env = 1; decalMats.set(key, m);
   const o = add(g, new THREE.PlaneGeometry(w, h), m, x, y, z); o.rotation.y = rotY; return o;
 }
 /** A small glowing digital readout. Returns the mesh; mesh.userData.set(n) redraws it when n changes. */
@@ -167,4 +180,31 @@ export function counter(g, x, y, z, w, h, { rotY = -Math.PI / 2, color = '#5fffe
   };
   o.userData.set(0);
   return o;
+}
+
+// ------------------------------------------------------------------ draw-call merging
+
+/** Merges a group's direct meshes that share a material into one mesh each (one draw call per
+ *  material instead of one per part). Meshes with userData (counters, animated or tagged parts)
+ *  are left alone; sub-groups are merged on their own. */
+export function merge(g) {
+  const byMat = new Map();
+  for (const o of [...g.children]) {
+    if (o.isGroup) { merge(o); continue; }
+    if (!o.isMesh || Object.keys(o.userData).length) continue;
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(o);
+  }
+  for (const [mat, list] of byMat) {
+    if (list.length < 2) continue;
+    const parts = list.map(o => { o.updateMatrix(); const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix); o.removeFromParent(); return q; });
+    const geo = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) {
+      const size = parts[0].attributes[name].itemSize, out = new Float32Array(parts.reduce((n, q) => n + q.attributes[name].count * size, 0));
+      let off = 0; for (const q of parts) { out.set(q.attributes[name].array, off); off += q.attributes[name].array.length; }
+      geo.setAttribute(name, new THREE.BufferAttribute(out, size));
+    }
+    parts.forEach(q => q.dispose());
+    g.add(new THREE.Mesh(geo, mat));
+  }
 }

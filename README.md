@@ -44,6 +44,8 @@ src/
   main.js             boot and frame loop: step() runs the simulation for every player
   input.js            keyboard, mouse and touch, written into G.local.input
   engine/             renderer, mesh builders, audio, DOM helpers
+                      forge.js: kit for detailed models (bevelled profiles, lathe parts, procedural textures, merging)
+                      envmap.js: reflection maps (per-mission sky map; studio map for the held weapon)
   game/
     state.js          the shared state object G (players[], enemies, props...)
     world.js          collision footprints, solids, raycasts, line of sight
@@ -57,8 +59,10 @@ src/
     progress.js       unlocked missions and best times (saved in the browser)
     fx.js             routes sounds and toasts to the player they concern
     viewmodel.js      first-person camera and held weapon
+    gunmodels.js      weapon models with gloved hands (and hands-free copies for teammates)
+    machinemodels.js  machine models (templates cloned per machine), walking legs, wheels, damage smoke
     nav.js            walkability grid + A* pathfinding for machines
-    avatars.js        teammates' bodies and name tags
+    avatars.js        teammates' jointed bodies (walk, crouch, aim, downed) and name tags
     turrets.js        deployable auto-turrets
     blackout.js       rolling-blackout districts (lit/dark schedule, visibility)
     switching.js      breaker puzzle: live zones, interlocks, arc flash

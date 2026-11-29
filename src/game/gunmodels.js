@@ -7,7 +7,7 @@
 //   left     the support arm group (moved by the reload animation)
 //   glow     materials that pulse when the weapon fires (arc coils)
 import { THREE } from '../engine/three.js';
-import { pbr, lit, side, rbox, obox, turn, pin, post, seg, tube, decal, counter } from '../engine/forge.js';
+import { pbr, lit, side, rbox, obox, turn, pin, post, seg, tube, decal, counter, merge } from '../engine/forge.js';
 
 // ------------------------------------------------------------------ materials
 
@@ -74,7 +74,10 @@ const v3 = a => new THREE.Vector3(...a);
  *  at: centre of the grip in the hand;  axis: the gripped part's long axis (the fingers stack along it,
  *  index finger at the +axis end);  palm: direction from the axis to the palm;  R: the part's radius;
  *  left: a left hand (fingers curl the other way);  trigger: [x,y,z] the index finger reaches for. */
+let HANDS = true, GRIPS = {};
 function hand(g, { at, axis, palm, R = .04, left = false, trigger = null, elbow, spread = .021, thumb = 1 }) {
+  GRIPS[left ? 'L' : 'R'] = at;                 // where this hand holds the weapon (teammates' arms reach here)
+  if (!HANDS) return;
   const O = v3(at), A = v3(axis).normalize(), D = v3(palm); D.addScaledVector(A, -D.dot(A)).normalize();
   const C = new THREE.Vector3().crossVectors(D, A), K = C.clone().multiplyScalar(left ? 1 : -1);   // K: way the fingers curl
   const P = (deg, h, r = R + .011) => { const a = deg * Math.PI / 180; return O.clone().addScaledVector(A, h).addScaledVector(D, Math.cos(a) * r).addScaledVector(K, Math.sin(a) * r); };
@@ -295,36 +298,31 @@ function grenade(g) {
   Object.assign(g.userData, { sightY: .185, muzzle: [0, -.1], hip: [.24, -.17] });
 }
 
-/** Merges a group's direct meshes that share a material into one mesh each (one draw call per
- *  material instead of one per part). Meshes with their own userData (counters) and sub-groups
- *  (the support arm, which animates) are left alone; sub-groups are merged on their own. */
-function merge(g) {
-  const byMat = new Map();
-  for (const o of [...g.children]) {
-    if (o.isGroup) { merge(o); continue; }
-    if (!o.isMesh || Object.keys(o.userData).length) continue;
-    if (!byMat.has(o.material)) byMat.set(o.material, []);
-    byMat.get(o.material).push(o);
-  }
-  for (const [mat, list] of byMat) {
-    if (list.length < 2) continue;
-    const parts = list.map(o => { o.updateMatrix(); const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix); o.removeFromParent(); return q; });
-    const geo = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal', 'uv']) {
-      const size = parts[0].attributes[name].itemSize, out = new Float32Array(parts.reduce((n, q) => n + q.attributes[name].count * size, 0));
-      let off = 0; for (const q of parts) { out.set(q.attributes[name].array, off); off += q.attributes[name].array.length; }
-      geo.setAttribute(name, new THREE.BufferAttribute(out, size));
-    }
-    parts.forEach(q => q.dispose());
-    g.add(new THREE.Mesh(geo, mat));
-  }
+const BUILDERS = { rifle, pistol: g => pistol(g, false), spistol: g => pistol(g, true), shotgun, dmr, arc, launcher, grenade };
+function build(type, hands) {
+  const g = new THREE.Group(); HANDS = hands; GRIPS = {};
+  BUILDERS[type](g); HANDS = true; g.userData.grips = GRIPS;
+  merge(g); g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return g;
 }
 
-/** Builds every weapon's model into `rig`. Returns { type: Group }. */
+/** Builds every weapon's model into `rig` (first person, with hands). Returns { type: Group }. */
 export function buildGuns(rig) {
   const models = {};
-  const make = (type, fn) => { const g = new THREE.Group(); fn(g); merge(g); g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } }); rig.add(g); models[type] = g; };
-  make('rifle', rifle); make('pistol', g => pistol(g, false)); make('spistol', g => pistol(g, true)); make('shotgun', shotgun);
-  make('dmr', dmr); make('arc', arc); make('launcher', launcher); make('grenade', grenade);
+  for (const type of Object.keys(BUILDERS)) { const g = build(type, true); rig.add(g); models[type] = g; }
   return models;
+}
+
+/** A weapon for a teammate's body: no hands, world-lit copies of the materials, no live readout.
+ *  userData.grips = { R: [x,y,z], L?: [x,y,z] } (where the hands go, in the weapon's space). */
+const worldMats = new Map();
+export function thirdPersonGun(type) {
+  const g = build(type, false);
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.userData.set) { o.visible = false; return; }
+    if (!worldMats.has(o.material)) { const m = o.material.clone(); m.envMapIntensity = 1; worldMats.set(o.material, m); }
+    o.material = worldMats.get(o.material);
+  });
+  return g;
 }
