@@ -153,8 +153,11 @@ export function updateUI(dt) {
   const sp = $('stealthPill'), st = G.stealth;
   sp.classList.toggle('on', !!st);
   if (st) {
-    sp.classList.toggle('alarm', st.alarm); sp.classList.toggle('detect', !st.alarm && st.meter > .02);
-    sp.textContent = st.alarm ? 'ALARM' : st.meter > .02 ? 'DETECTED ' + Math.round(st.meter / DETECT_FULL * 100) + '%' : 'UNDETECTED';
+    const sus = !st.alarm && G.enemies.some(e => !e.dead && e.susp > .02 && e.state === 'investigate');
+    sp.classList.toggle('alarm', st.alarm);
+    sp.classList.toggle('detect', !st.alarm && (st.meter > .02 || sus || st.alert > 0));
+    sp.textContent = st.alarm ? 'ALARM' : st.meter > .02 ? 'DETECTED ' + Math.round(st.meter / DETECT_FULL * 100) + '%'
+      : st.alert > 0 ? 'SILENT ALERT · ' + Math.ceil(st.alert) + 's' : sus ? 'SUSPICIOUS' : 'UNDETECTED';
   }
   $('liveWarn').classList.toggle('on', p.alive && !p.downed && liveAt(p.pos));
   // Wind readout: arrow shows where the wind blows, relative to where you're facing.

@@ -19,7 +19,7 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 382 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 392 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
 python3 tools/coop_test.py                   # 36 co-op checks: host + client windows
@@ -155,7 +155,18 @@ Each objective can have `onStart` and `onComplete` events.
 ### Stealth (mission 15)
 A mission opts in with `stealth: { onAlarm: [events], waves: { every, events } }`. Cameras (`camera` props)
 and guards (enemies with `guard: true`) fill a detection meter; when full, the alarm is raised for good
-(also via the `alarm` event). Hold E behind an unaware machine for a silent takedown. Props can carry an
+(also via the `alarm` event). Until the alarm, guards that haven't spotted anyone see 60° either side
+(not the usual ~84°), and a glimpse builds per-guard suspicion instead of an instant engage: the
+guard stops and stares (yellow cone, SUSPICIOUS readout), searches where it saw you once you break
+sight, and calms down after a few seconds. Suspicion fills in ~3 s at the edge of its reach, ~0.8 s up
+close, faster if you're lit; full suspicion engages, and an engaged guard fills the meter. Guards pause
+for 2.6 s at each end of their beat. Camera cones are clipped to walls and the floor ray by ray.
+The `intrusion` event (`{ at, delay, reason, quiet: [events], loud: [events] }`) rewards staying
+hidden: with the alarm already up it runs `loud`; otherwise it's a silent alert (`quiet`, a
+SILENT ALERT countdown on the readout). Guards turn wary (suspicion builds 1.75x faster) and search
+toward `at`, and the alarm follows after `delay` seconds, or at once if you're spotted. The countdown
+survives checkpoint retries.
+Hold E behind an unaware machine for a silent takedown. Props can carry an
 optional action: `use: { action, time, events }`. The `spistol` weapon is suppressed (per-weapon `noise`).
 
 ### Launcher and staged power-up (mission 16)

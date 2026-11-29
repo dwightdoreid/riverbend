@@ -418,7 +418,26 @@ export function shootAt(e, aim, dist) {
 }
 
 /** Distance at which enemy e can see player p right now, or -1 if it can't. */
-function canSee(e, from, p) {
+// Stealth guards (def.guard, in a stealth mission before the alarm) that haven't spotted anyone
+// look through a narrower field of view, and a glimpse builds suspicion rather than an instant
+// engage: they stop, stare (yellow cone), then search where they saw you. Full suspicion engages.
+const GUARD_FOV = .5;                       // cos 60°: unalerted guards see 60° either side
+const SUSPICION_DECAY = .2;
+const GUARD_PAUSE = 2.6;                    // seconds a guard waits at each end of its beat                 // per second while they can't see you
+const unalertedGuard = e => !!(e.def.guard && G.stealth && !G.stealth.alarm && (e.state === 'patrol' || e.state === 'investigate'));
+/** Seconds of being seen before a guard is sure: ~3 s at the edge of its reach, ~0.8 s up close; faster if you're lit. */
+function suspicionRate(e, p, dist) {
+  const t = e.type.sight, exposed = p.flashlight || litAt(p.pos);
+  const reach = (p.crouched && !p.moving ? t.crouchStill : p.crouched ? t.crouch : t.stand) * (exposed ? 1 : (G.env.sightScale ?? 1));
+  const k = THREE.MathUtils.clamp(1 - dist / reach, 0, 1);
+  return (exposed ? 1.6 : 1) * (e.wary ? 1.75 : 1) / (3 - 2.2 * k);
+}
+const turnTo = (e, x, z, rate, dt) => {
+  const want = Math.atan2(-(x - e.pos.x), -(z - e.pos.z)), diff = Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw));
+  e.yaw += THREE.MathUtils.clamp(diff, -rate * dt, rate * dt);
+};
+
+function canSee(e, from, p, fov = null) {
   const to = targetEye(p), dist = from.distanceTo(to), t = e.type.sight;
   if (p.isEnemy) {                                        // a machine of the other faction
     const aware = e.state === 'engage' || e.memory > 0 || (to.clone().sub(from).normalize().dot(new THREE.Vector3(-Math.sin(e.yaw), 0, -Math.cos(e.yaw))) > t.fov);
@@ -429,7 +448,8 @@ function canSee(e, from, p) {
   const reach = (p.crouched && !p.moving ? t.crouchStill : p.crouched ? t.crouch : t.stand) * scale;
   if (dist >= reach) return -1;
   const dir = to.clone().sub(from).normalize(), forward = new THREE.Vector3(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
-  const aware = e.state === 'engage' || e.memory > 0 || (p.flashlight && G.env.dark) || dir.dot(forward) > t.fov;
+  const aware = fov !== null ? (p.flashlight && G.env.dark) || dir.dot(forward) > fov
+    : e.state === 'engage' || e.memory > 0 || (p.flashlight && G.env.dark) || dir.dot(forward) > t.fov;
   return aware && los(from, to) && !smokeBlocks(from, to) ? dist : -1;
 }
 
@@ -451,12 +471,20 @@ export function updateBots(dt) {
     if (e.sense <= 0) {
       e.sense = .21;
       // Keep the current target while it stays visible; otherwise pick the nearest visible player.
-      let best = null, bestD = Infinity;
+      let best = null, bestD = Infinity, bestDist = 0;
+      const sneaky = unalertedGuard(e);
       for (const p of [...G.players.filter(isActive), ...hostileMachines(e)]) {
-        const d = canSee(e, from, p);
+        const d = canSee(e, from, p, sneaky && !p.isEnemy ? GUARD_FOV : null);
         const score = p === e.target ? -1 : d;
-        if (d >= 0 && score < bestD) { best = p; bestD = score; }
+        if (d >= 0 && score < bestD) { best = p; bestD = score; bestDist = d; }
       }
+      e.suspSeen = false;
+      if (best && sneaky && !best.isEnemy) {
+        e.susp = Math.min(1, (e.susp ?? 0) + suspicionRate(e, best, bestDist) * .21);
+        e.lastKnown.copy(best.pos);
+        if (e.susp < 1) { e.state = 'investigate'; e.suspSeen = true; best = null; }   // not sure yet
+      }
+      if (best) e.susp = 0;
       e.visible = !!best;
       if (best) {
         if (e.state !== 'engage') { e.shot = Math.max(e.shot, .85); if (!best.isEnemy) feed(T.name + ' acquired ' + (best.local ? 'your' : best.name + "'s") + ' position.'); }
@@ -508,13 +536,27 @@ export function updateBots(dt) {
         e.yaw = Math.atan2(-(prop.pos.x - e.pos.x), -(prop.pos.z - e.pos.z));
         if (e.shot <= 0 && G.elapsed > G.protectUntil + .5 && canHit(from, prop.pos, prop.mover)) shootAt(e, prop.pos.clone(), dist);
       }
+    } else if (e.susp > 0 && unalertedGuard(e)) {
+      if (e.suspSeen) turnTo(e, e.lastKnown.x, e.lastKnown.z, 2.5, dt);   // stop and stare
+      else {
+        e.susp = Math.max(0, e.susp - dt * SUSPICION_DECAY);
+        if (flatDist(e.pos, e.lastKnown) > 1.5) navigate(e, e.lastKnown, T.speed.patrol, dt); else e.yaw += dt * .9;
+        if (e.susp === 0) { e.state = 'patrol'; e.memory = 0; }
+      }
     } else if (e.memory > 0) {
       navigate(e, e.lastKnown, T.speed.search, dt);
       if (e.pos.distanceTo(e.lastKnown) < 1.5) e.yaw += dt * .75;
     } else {
       e.state = 'patrol';
-      if (e.pos.distanceTo(e.dest) < .9) e.dest.copy(e.dest.distanceTo(e.home) < 1 ? e.patrol : e.home);
-      navigate(e, e.dest, T.speed.patrol, dt);
+      // Guards stop at each end of their beat and look around before heading back.
+      if (e.pause > 0) { e.pause -= dt; e.yaw = e.pauseYaw + Math.sin((GUARD_PAUSE - e.pause) * 1.4) * .5; }
+      else {
+        if (e.pos.distanceTo(e.dest) < .9) {
+          e.dest.copy(e.dest.distanceTo(e.home) < 1 ? e.patrol : e.home);
+          if (e.def.guard) { e.pause = GUARD_PAUSE; e.pauseYaw = e.yaw; }
+        }
+        if (!(e.pause > 0)) navigate(e, e.dest, T.speed.patrol, dt);
+      }
     }
     poseEnemy(e, dt);
   }
@@ -552,7 +594,7 @@ export function poseEnemy(e, dt) {
 
 /** Serializable enemy state for checkpoints (and later, network sync). */
 export function snapshotEnemies() {
-  return G.enemies.map(e => ({ def: e.def, pos: [e.pos.x, e.pos.z], hp: e.hp, dead: e.dead }));
+  return G.enemies.map(e => ({ def: e.def, pos: [e.pos.x, e.pos.z], hp: e.hp, dead: e.dead, hunt: !!e.hunt, wary: !!e.wary }));
 }
 export function restoreEnemies(list) {
   for (const e of G.enemies) e.g.removeFromParent();
@@ -560,5 +602,8 @@ export function restoreEnemies(list) {
   for (const s of list) {
     const e = addEnemy(s.def);
     e.pos.set(s.pos[0], 0, s.pos[1]); e.hp = s.hp; e.dead = s.dead; e.g.visible = !s.dead; e.g.position.copy(e.pos);
+    // Machines that were hunting (waves, alarm responders) keep hunting after a retry; wary guards stay wary.
+    if (s.hunt) { e.hunt = true; e.state = 'investigate'; e.memory = Math.max(e.memory, 4); }
+    if (s.wary) e.wary = true;
   }
 }

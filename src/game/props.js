@@ -3,7 +3,7 @@
 import { THREE } from '../engine/three.js';
 import { box, cyl, rod, geo, mesh, glowMats, sign } from '../engine/builders.js';
 import { G } from './state.js';
-import { addMover, block, addSolid } from './world.js';
+import { addMover, block, addSolid, castSolid } from './world.js';
 import { sound } from '../engine/audio.js';
 import { showHit } from '../ui/hud.js';
 import { districtLit } from './blackout.js';
@@ -414,12 +414,28 @@ const PROP_TYPES = {
     const led = box(head, .08, .08, -.36, .05, .05, .02, emissive(0xff2a2a, 2.4));
     const cone = new THREE.Mesh(new THREE.ConeGeometry(13 * Math.tan(.5), 13, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6a5a, transparent: true, opacity: .05, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     cone.geometry.rotateX(Math.PI / 2); cone.geometry.translate(0, 0, -6.5); cone.rotation.x = -.18; head.add(cone);
+    // Each rim vertex is pulled in to the first wall (or the floor) along its own ray, so the cone
+    // never pokes through into the next room, even at the edges of the sweep.
+    const pos = cone.geometry.attributes.position, rim = [];
+    for (let i = 0; i < pos.count; i++) if (pos.getZ(i) < -1) rim.push({ i, dir: new THREE.Vector3().fromBufferAttribute(pos, i).normalize() });
+    const apex = new THREE.Vector3(), ray = new THREE.Vector3();
+    let lastClip = -1;
+    const clip = () => {
+      cone.updateWorldMatrix(true, false); cone.getWorldPosition(apex);
+      for (const v of rim) {
+        ray.copy(v.dir).transformDirection(cone.matrixWorld);
+        const d = castSolid(apex, ray, 13)?.distance ?? 13;
+        pos.setXYZ(v.i, v.dir.x * d, v.dir.y * d, v.dir.z * d);
+      }
+      pos.needsUpdate = true;
+    };
     const prop = {
       root, pos: new THREE.Vector3(x, 1, z), eye: new THREE.Vector3(x, h, z), yaw: def.yaw ?? 0,
       setStyle(s) { const on = s === 'on'; cone.visible = on; led.material.emissiveIntensity = on ? 2.4 : 0; },
       update(t) {
         if (prop.style === 'on') prop.yaw = (def.yaw ?? 0) + Math.sin(t * (def.speed ?? .5) + (def.phase ?? 0)) * (def.sweep ?? .8);
         head.rotation.y = prop.yaw;
+        if (cone.visible && Math.abs(t - lastClip) > .1) { lastClip = t; clip(); }
         if (G.stealth?.seenBy && prop.style === 'on') cone.material.opacity = .08 + Math.sin(t * 12) * .03; else cone.material.opacity = .05;
       },
     };

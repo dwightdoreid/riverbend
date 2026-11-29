@@ -29,13 +29,13 @@ export default {
     eyebrow: 'Kelda Town / mission 15',
     title: 'BLACK<br><span>BOX.</span>',
     lede: 'One word on every line of the order log. Tonight we find out what it means.',
-    body: 'The Blackbox logs live on a server in Halvard\'s Kelda Town office. Get in through the west side door, reach the server room in the north-east and copy them. Cameras and Tallyman guards cover the building; an alarm brings response teams. Copying will trip intrusion detection whatever you do, so plan your way out.',
+    body: 'The Blackbox logs live on a server in Halvard\'s Kelda Town office. Get in through the west side door, reach the server room in the north-east and copy them. Cameras and Tallyman guards cover the building; an alarm brings response teams. Copying trips intrusion detection. If nobody knows you\'re there it\'s a silent alert: security sweeps the server room and a response team arrives thirty seconds later. Be gone by then.',
     stages: [
       ['01 / ENTER', 'West side door', 'Bypass the lock'],
       ['02 / COPY', 'Blackbox server', 'North-east server room'],
       ['03 / OUT', 'Back to the yard', 'Before they seal it'],
     ],
-    tip: 'New: stealth. Cameras sweep (red cones); the readout top-right fills while you\'re seen. Hold E behind an unaware guard for a silent takedown. The P12-S (key 1) is suppressed. The security room terminal can loop every camera. Crouch in the dark to stay unseen.',
+    tip: 'New: stealth. Cameras sweep (red cones); the readout top-right fills while you\'re seen. A guard that glimpses you stops and stares (yellow cone); get out of sight before it\'s sure. Guards pause at the ends of their beat: that\'s your moment for a silent takedown (hold E behind them). The P12-S (key 1) is suppressed. The security room terminal can loop every camera. Crouch in the dark to stay unseen.',
     deploy: 'Go quiet',
   },
   intro: { text: 'Stay out of the red cones. Hold E behind a guard for a takedown.', time: 7 },
@@ -62,8 +62,8 @@ export default {
 
   enemies: [
     guard(12, 27, 32, 27),                     // outside, south-east yard (away from the start)
-    guard(-24, 10, -14, 16),
-    guard(-24, 0, 24, 0),
+    guard(-14, 16, -14, 7),                    // west offices: paces north-south, away from the side door
+    guard(2, 0, 24, 0),                        // corridor: east half only
     guard(-6, 12, 6, 12),
     guard(14, -8, 26, -8),
     guard(-24, -10, -14, -16),
@@ -82,12 +82,17 @@ export default {
     {
       name: '02 / Copy the Blackbox logs', sub: 'Server room · north-east',
       target: 'blackbox', action: 'Copy the Blackbox logs', time: 6,
+      // Copying trips intrusion detection. Still unseen: a silent alert, with guards sweeping toward
+      // the server room and the response team 30 s out. Already spotted: the alarm is up anyway.
       onComplete: [
         { do: 'propStyle', prop: 'blackbox', style: 'amber' },
-        { do: 'alarm', reason: 'Intrusion detection: Blackbox server' },
         { do: 'radio', who: JUNO, text: 'Got it, and it\'s worse than we thought. They\'re going to overload LODESTAR\'s core to burn the records. The whole valley goes dark for a month.' },
+        {
+          do: 'intrusion', reason: 'Intrusion detection: Blackbox server', at: 'blackbox', delay: 30,
+          quiet: [{ do: 'radio', who: MARA, text: 'The copy tripped a silent alert. Security is sweeping toward the server room and a response team is thirty seconds out. Leave the way you came, quietly.' }],
+          loud: [{ do: 'radio', who: MARA, text: 'They know you\'re there. Out the way you came, now!' }],
+        },
         { do: 'checkpoint', name: 'Logs copied' },
-        { do: 'radio', who: MARA, text: 'They know you\'re there. Out the way you came, now!' },
       ],
     },
     {

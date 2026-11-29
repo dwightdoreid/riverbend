@@ -761,6 +761,33 @@ async function mission15() {
   for (const e of G.enemies) if (!e.dead) { e.memory = 0; e.state = 'patrol'; e.target = null; e.visible = false; }
   G.stealth.meter = 0;
 
+  // Guard suspicion: a glimpse makes a guard stop and stare, not open fire; out of sight it searches
+  // and calms down; stay in view and it engages. Only the lobby guard is left nearby for this.
+  const lg = G.enemies.find(e => !e.dead && e.def.guard && Math.abs(e.home.z - 12) < 1 && Math.abs(e.home.x + 6) < 1);
+  for (const e of G.enemies) if (!e.dead && e.def.guard && e !== lg && e !== listener && e.home.x < 10) damageEnemy(e, 1e6, false, G.local);
+  const park = () => { lg.pos.set(0, 0, 12); lg.home.copy(lg.pos); lg.patrol.copy(lg.pos); lg.dest.copy(lg.pos); };
+  park(); lg.yaw = 0; lg.pause = 0; lg.susp = 0;                      // standing in the lobby, facing north
+  G.props.camLobby.setStyle('off'); G.props.camLobby.style = 'off';    // just the guard watching
+  G.simSteps = 1;
+  await waitSim(.7, () => { teleport(0, 5, Math.PI); G.local.crouched = false; });   // 7 m in front of it
+  check('stealth: a glimpse makes a guard suspicious, not hostile', lg.state === 'investigate' && lg.susp > 0 && lg.susp < 1 && !lg.visible && G.stealth.meter < .01 && document.getElementById('stealthPill').textContent === 'SUSPICIOUS',
+    lg.state + ' susp=' + (lg.susp ?? 0).toFixed(2) + ' meter=' + G.stealth.meter.toFixed(2) + ' pill=' + document.getElementById('stealthPill').textContent);
+  const s1 = lg.susp; teleport(-37, 10); await waitSim(1);
+  check('stealth: out of sight, suspicion fades while it searches', lg.state === 'investigate' && lg.susp < s1, 'susp ' + s1.toFixed(2) + '->' + lg.susp.toFixed(2));
+  await waitSim(4);
+  check('stealth: then it calms down and goes back to patrol', lg.state === 'patrol' && lg.susp === 0 && !G.stealth.alarm, lg.state + ' ' + lg.susp);
+  park(); lg.yaw = 0; lg.pause = 0;
+  await waitSim(1.6, () => { teleport(0, 9, Math.PI); G.local.crouched = false; });  // 3 m away, in plain view
+  check('stealth: stay in view and the guard engages', lg.state === 'engage' && !G.stealth.alarm, lg.state + ' meter=' + G.stealth.meter.toFixed(2));
+  teleport(-37, 10); lg.state = 'patrol'; lg.memory = 0; lg.target = null; lg.visible = false; lg.susp = 0; G.stealth.meter = 0;
+  // Guards pause at the end of their beat (a takedown window).
+  lg.home.set(-6, 0, 12); lg.patrol.set(6, 0, 12); lg.dest.copy(lg.patrol); lg.pos.set(5.6, 0, 12); lg.pause = 0;
+  await waitSim(.3); const pp = lg.pos.clone(), paused = lg.pause > 0;
+  await waitSim(1.2);
+  const still = lg.pos.distanceTo(pp) < .05; await waitSim(2);
+  check('stealth: guards pause at the end of their beat, then move on', paused && still && lg.pos.distanceTo(pp) > .5, 'paused=' + paused + ' still=' + still + ' moved=' + lg.pos.distanceTo(pp).toFixed(2));
+  G.simSteps = 6; G.stealth.meter = 0; G.props.camLobby.setStyle('on'); G.props.camLobby.style = 'on';
+
   // Take down the guards posted between the west door and the security room first, as a player
   // would. Otherwise whether one has the terminal or the door in view depends on how far they walked
   // during the frame-counted steps above (the frame rate), and the detection meter races them.
@@ -774,7 +801,15 @@ async function mission15() {
   const n0 = G.enemies.length;
   check('still undetected before the copy', !G.stealth.alarm, G.stealth.meter.toFixed(2));
   teleport(24, -12.1); await holdE(6.3); await waitSim(.5);
-  check('copying the logs trips the alarm + checkpoint', S().objective === 2 && G.stealth.alarm && G.checkpoint?.name === 'Logs copied' && G.enemies.length >= n0 + 3, 'alarm=' + G.stealth.alarm);
+  check('copying unseen trips a silent alert + checkpoint', S().objective === 2 && !G.stealth.alarm && G.stealth.alert > 25 && G.checkpoint?.name === 'Logs copied' && G.enemies.length === n0
+    && /SILENT ALERT/.test(document.getElementById('stealthPill').textContent), 'alarm=' + G.stealth.alarm + ' alert=' + G.stealth.alert.toFixed(1) + ' pill=' + document.getElementById('stealthPill').textContent);
+  check('silent alert: guards turn wary and sweep toward the server room', G.enemies.filter(e => !e.dead && e.def.guard).every(e => e.wary && (e.state === 'investigate' || e.state === 'engage')),
+    G.enemies.filter(e => !e.dead && e.def.guard).map(e => e.state + (e.wary ? '*' : '')).join(','));
+  const fl = await import('../src/game/flow.js'); fl.retry(); godMode(); await frames(3);
+  check('retrying from the checkpoint keeps the silent alert running', G.status === 'playing' && !G.stealth.alarm && G.stealth.alert > 20 && G.enemies.filter(e => !e.dead && e.def.guard).every(e => e.wary), 'alert=' + G.stealth.alert.toFixed(1));
+  await waitSim(Math.max(0, G.protectUntil + 1.1 - G.elapsed));   // after a retry, stealth waits out the spawn grace
+  G.stealth.alert = .05; await waitSim(.4);
+  check('when the silent alert runs out, the response team arrives', G.stealth.alarm && G.enemies.length >= n0 + 3, 'alarm=' + G.stealth.alarm + ' +' + (G.enemies.length - n0));
   check('escape timer shown', /⏱/.test(document.getElementById('objectiveSub').textContent));
   const n1 = G.enemies.length; G.stealth.waveT = .05; await waitSim(.4);
   check('alarm keeps sending Tallymen', G.enemies.length === n1 + 2, '+' + (G.enemies.length - n1));
@@ -787,6 +822,15 @@ async function mission15() {
   await waitSim(Math.max(0, G.protectUntil + 1.2 - G.elapsed), () => teleport(-37, 10));
   await waitSim(2, () => { c2.yaw = 0; teleport(0, 14, 0); });
   check('staying on camera raises the alarm', G.stealth.alarm && document.getElementById('stealthPill').textContent === 'ALARM');
+  // Copying with the alarm already up: no silent alert, straight to the loud version.
+  const st2 = await import('../src/game/stealth.js'), r0 = G.enemies.length;
+  st2.intrusion({ at: 'blackbox', delay: 30, quiet: [{ do: 'feed', text: 'QUIET PATH' }], loud: [{ do: 'feed', text: 'LOUD PATH' }] }); await frames(2);
+  check('spotted before the copy: no silent alert, the loud escape', G.stealth.alarm && !G.stealth.alert && /LOUD PATH/.test(document.getElementById('feed').textContent) && !/QUIET PATH/.test(document.getElementById('feed').textContent), document.getElementById('feed').textContent.slice(-80));
+  const mission = await import('../src/game/mission.js');
+  mission.runEvents([{ do: 'checkpoint', name: 'Hunt test' }]); await frames(2);
+  const hunters = G.enemies.filter(e => !e.dead && e.hunt).length;
+  (await import('../src/game/flow.js')).retry(); godMode(); await frames(3);
+  check('checkpoint retry: hunting machines keep hunting', hunters >= 3 && G.enemies.filter(e => !e.dead && e.hunt).length === hunters, hunters + ' -> ' + G.enemies.filter(e => !e.dead && e.hunt).length);
 }
 
 function aimAt(target) {

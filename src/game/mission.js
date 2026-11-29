@@ -15,7 +15,7 @@ import { clearBossFx } from './bosses.js';
 import { resetBlackout, updateBlackout } from './blackout.js';
 import { setupSwitching, breakerNear, operate, isClosed, goalReached } from './switching.js';
 import { setupWeather } from './weather.js';
-import { setupStealth, raiseAlarm } from './stealth.js';
+import { setupStealth, raiseAlarm, intrusion, wakeGuards } from './stealth.js';
 import { diff } from './difficulty.js';
 import { stinger } from './soundtrack.js';
 import { setupSync, stepPoints, stepGrid, allHeld, syncPoints, loadStep } from './sync.js';
@@ -338,6 +338,7 @@ const EVENTS = {
   },
   checkpoint: ev => takeCheckpoint(ev.name),
   alarm: ev => raiseAlarm(ev.reason ?? 'Intrusion detected'),
+  intrusion: ev => intrusion(ev),
   loadStep: ev => { loadStep(ev.amount ?? .3); if (ev.feed) feed(ev.feed); },
   giveTurrets: ev => { for (const p of G.players) p.turrets = (p.turrets ?? 0) + (ev.count ?? 1); feed('+' + (ev.count ?? 1) + ' turret' + ((ev.count ?? 1) > 1 ? 's' : '') + ' each'); updateHUD(); },
   win: ev => { if (ev.ending) G.ending = ev.ending; finish(true); },
@@ -409,7 +410,7 @@ function takeCheckpoint(name = 'Checkpoint') {
     escort: G.escort ? { s: G.escort.s, hp: G.escort.hp } : null,
     propHp: Object.fromEntries(Object.values(G.props).filter(p => p.maxHp).map(p => [p.id, p.hp])),
     turrets: snapshotTurrets(),
-    stealth: G.stealth ? { meter: G.stealth.meter, alarm: G.stealth.alarm } : null,
+    stealth: G.stealth ? { meter: G.stealth.meter, alarm: G.stealth.alarm, alert: G.stealth.alert, alertAt: G.stealth.alertAt, alertReason: G.stealth.alertReason } : null,
     used: Object.values(G.props).filter(q => q.used).map(q => q.id),
     enemies: snapshotEnemies(),
     players: G.players.map(p => ({
@@ -446,6 +447,7 @@ function applyCheckpoint(c) {
   });
   restoreTurrets(c.turrets ?? []);
   if (G.stealth && c.stealth) Object.assign(G.stealth, c.stealth, { waveT: G.mission.stealth?.waves?.every ?? 30 });
+  if (G.stealth?.alert > 0 && G.stealth.alertAt) wakeGuards(G.stealth.alertAt);
   for (const id of c.used ?? []) if (G.props[id]) G.props[id].used = true;
 }
 
