@@ -19,10 +19,10 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 407 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 428 scripted solo checks (missions 01–20, phase 4–5 features + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
-python3 tools/coop_test.py                   # 36 co-op checks: host + client windows
+python3 tools/coop_test.py                   # 45 co-op checks: host + client windows
 python3 tools/smoke_test.py --screenshot shot.png
 python3 tools/par_times.py                   # measure every mission with an autopilot and suggest par times (~15 min)
 ```
@@ -237,6 +237,27 @@ off the ground, fireballs with debris, smoke and scorch marks, charred machine w
 smoke and sink away (also on co-op clients), camera shake, a muzzle-flash light (created once at
 startup so the light count never changes) and ejected casings. Counts scale with the Graphics
 setting (Low: about 40%, no casings). `&only=p4c` runs these checks alone.
+
+### Squad features (phase 5)
+- **Damage direction** (`src/ui/hud.js`): up to four red indicators around the crosshair, one per recent
+  attacker. Each keeps pointing at where the hit came from as you turn, grows with repeated hits and fades
+  after 1.8 s.
+- **Loadout** (`src/game/loadout.js`): the briefing shows one button per gun slot. Clicking cycles it
+  through the guns you have unlocked, meaning those from missions you have reached; right-click goes back.
+  A gun a mission introduces stays fixed there and is tagged NEW. Choices are saved per mission. In co-op
+  each player picks their own: clients send it to the host, which checks it with `validLoadout`.
+  Throwables stay as each mission sets them.
+- **Ping** (`src/game/ping.js`): Z, middle mouse, or the PING touch button (shown in co-op). It marks the
+  machine under the crosshair (the marker follows it until it dies) or the spot you're looking at. Each
+  player has one ping at a time, lasting 8 s, in their colour, on screen and on the minimap. Clients
+  route pings through the host.
+- **LODESTAR logs** (`src/missions/logs.js`, `src/game/logs.js`): one hidden log fragment per mission (a
+  glowing shard, hold E). It plays over the radio, is saved in progress (in co-op, for everyone), and can
+  be replayed. Mission cards show ▣ LOG, and the menu has a Logs panel.
+- **Ending vote** (`vote` objective, used by mission 20): each player votes at a console and can change
+  their vote. It's decided when everyone has voted or `window` seconds after the first vote. Majority
+  wins; a tie goes to the first vote. Solo: your vote decides.
+`&only=p5` runs these checks alone.
 
 ### Par times (phase 4e)
 The Swift medal's par times (`PAR` in `src/game/medals.js`) are measured, not guessed.

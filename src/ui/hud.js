@@ -14,6 +14,7 @@ import { districtAt, districtState } from '../game/blackout.js';
 import { liveAt } from '../game/switching.js';
 import { windVec } from '../game/weather.js';
 import { DETECT_FULL } from '../game/stealth.js';
+import { PING_COLORS } from '../game/ping.js';
 
 const ui = { toastLeft: 0, hitLeft: 0, damageFlash: 0, objKey: '' };
 
@@ -41,13 +42,34 @@ export function feed(text) { G.messages.unshift({ text, t: 4 }); if (G.messages.
 export function showHit(kill) {
   ui.hitLeft = .15; $('hitmarker').classList.toggle('kill', kill === true); $('hitmarker').classList.toggle('blocked', kill === 'blocked');
 }
+// Damage direction: up to four indicators around the crosshair, one per recent attacker. Each
+// keeps pointing at where the hit came from as you turn, grows with repeated hits and fades out.
+const hits = [];                      // { src: Vector3, t: seconds left, k: 0..1 intensity }
+const HIT_TIME = 1.8;
 export function showDamage(p, source) {
   shake(.3);   // runs for the local player on host and clients alike
   ui.damageFlash = .7;
-  if (source) { const d = source.clone().sub(p.pos), angle = Math.atan2(d.x, -d.z) + p.yaw; $('damageArrow').style.transform = 'rotate(' + angle + 'rad)'; }
+  if (source) {
+    let h = hits.find(x => x.t > 0 && x.src.distanceTo(source) < 4);
+    if (!h) { h = hits.find(x => x.t <= 0) ?? (hits.length < 4 ? hits[hits.push({ t: 0, k: 0 }) - 1] : hits.reduce((a, b) => a.t < b.t ? a : b)); h.k = 0; }
+    h.src = source.clone(); h.t = HIT_TIME; h.k = Math.min(1, h.k + .4);
+  }
   $('health').textContent = Math.ceil(p.health);
 }
-export function resetHUD() { ui.toastLeft = ui.hitLeft = ui.damageFlash = 0; ui.objKey = ''; ui.slotKey = ''; updateHUD(); }
+/** For the autotest: the damage indicators currently showing, as screen angles (radians, 0 = ahead). */
+export const damageIndicators = () => hits.filter(h => h.t > 0).map(h => { const d = h.src.clone().sub(G.local.pos); return Math.atan2(Math.sin(Math.atan2(d.x, -d.z) + G.local.yaw), Math.cos(Math.atan2(d.x, -d.z) + G.local.yaw)); });
+function updateDamageRing(dt) {
+  const p = G.local, els = $('damageRing').children;
+  for (let i = 0; i < els.length; i++) {
+    const h = hits[i], el = els[i];
+    if (!h || h.t <= 0) { el.style.opacity = 0; continue; }
+    h.t -= dt;
+    const d = h.src.clone().sub(p.pos), angle = Math.atan2(d.x, -d.z) + p.yaw;
+    el.style.transform = 'rotate(' + angle + 'rad) scale(' + (1 + h.k * .6).toFixed(2) + ')';
+    el.style.opacity = Math.min(1, h.t / .6) * (.55 + .45 * h.k);
+  }
+}
+export function resetHUD() { for (const h of hits) h.t = 0; ui.toastLeft = ui.hitLeft = ui.damageFlash = 0; ui.objKey = ''; ui.slotKey = ''; updateHUD(); }
 
 function healthDisplay(p) {
   $('health').textContent = Math.ceil(p.health); $('healthFill').style.width = p.health + '%';
@@ -67,6 +89,7 @@ export function updateHUD() {
   $('empBtn').style.display = G.mission?.emps ? '' : 'none';
   $('smokeBtn').style.display = G.mission?.smokes ? '' : 'none';
   $('turretBtn').style.display = G.mission?.turrets ? '' : 'none';
+  $('pingBtn').style.display = inCoop() ? '' : 'none';
   const slots = [...p.loadout, 'grenade'], key = slots.join();
   if (ui.slotKey !== key) {
     ui.slotKey = key;
@@ -104,7 +127,7 @@ export function updateUI(dt) {
   const p = G.local;
   ui.toastLeft = Math.max(0, ui.toastLeft - dt); $('toast').style.opacity = ui.toastLeft > 0 ? 1 : 0;
   ui.hitLeft = Math.max(0, ui.hitLeft - dt); $('hitmarker').style.opacity = ui.hitLeft > 0 ? 1 : 0;
-  ui.damageFlash = Math.max(0, ui.damageFlash - dt * 1.5); $('damage').style.opacity = ui.damageFlash; $('damageArrow').style.opacity = ui.damageFlash > 0 ? 1 : 0;
+  ui.damageFlash = Math.max(0, ui.damageFlash - dt * 1.5); $('damage').style.opacity = ui.damageFlash; updateDamageRing(dt); updatePingMarkers();
   $('timer').textContent = timeText(G.elapsed);
   const yaw = (Math.round(-p.yaw * 180 / Math.PI) % 360 + 360) % 360, card = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(yaw / 45) % 8];
   $('compass').textContent = card + ' · ' + String(yaw).padStart(3, '0');
@@ -230,12 +253,35 @@ export function drawMap() {
   for (const e of G.enemies) if (!e.dead && (e.visible || G.elapsed - e.seenAt < 3)) {
     mc.fillStyle = '#f48c72'; mc.beginPath(); mc.arc(mx(e.pos.x), mz(e.pos.z), 3.5, 0, Math.PI * 2); mc.fill();
   }
+  for (const g of G.pings.values()) {           // pings: a ring in the pinger's colour
+    mc.strokeStyle = PING_COLORS[g.slot % PING_COLORS.length]; mc.lineWidth = 2;
+    mc.beginPath(); mc.arc(mx(g.pos.x), mz(g.pos.z), 5 + Math.sin(G.elapsed * 8) * 1.5, 0, Math.PI * 2); mc.stroke();
+  }
   for (const q of G.players) {
     if (!q.alive) continue;
     mc.save(); mc.translate(mx(q.pos.x), mz(q.pos.z)); mc.rotate(-q.yaw);
     mc.fillStyle = q === p ? '#b6edd6' : '#8fc6f0';
     mc.beginPath(); mc.moveTo(0, -7); mc.lineTo(4, 5); mc.lineTo(-4, 5); mc.closePath(); mc.fill(); mc.restore();
   }
+}
+
+/** Ping markers: on screen over the pinged point (clamped to the edges, with an arrow when behind). */
+export function updatePingMarkers() {
+  const box = $('pings'), p = G.local;
+  while (box.children.length < 4) { const d = document.createElement('div'); d.className = 'ping'; d.innerHTML = '<b></b><span></span>'; box.append(d); }
+  const list = [...G.pings.values()];
+  [...box.children].forEach((el, i) => {
+    const g = list[i]; if (!g) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    const pt = g.pos.clone().setY(g.pos.y + (g.enemy >= 0 ? 1.1 : .5)), v = pt.clone().project(camera), dir = pt.clone().sub(camera.position), front = dir.dot(camera.getWorldDirection(new THREE.Vector3())) > 0;
+    let x = (v.x * .5 + .5) * innerWidth, y = (-v.y * .5 + .5) * innerHeight;
+    if (!front) { x = innerWidth / 2 + (dir.x * Math.cos(p.yaw) - dir.z * Math.sin(p.yaw) > 0 ? 1 : -1) * (innerWidth / 2 - 40); y = innerHeight * .45; }
+    x = THREE.MathUtils.clamp(x, 28, innerWidth - 28); y = THREE.MathUtils.clamp(y, 110, innerHeight - 150);
+    el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.color = PING_COLORS[g.slot % PING_COLORS.length];
+    el.style.opacity = Math.min(1, g.t / .8);
+    el.querySelector('b').textContent = !front ? '›' : g.enemy >= 0 ? '◎' : '▼';
+    el.querySelector('span').textContent = g.name + (g.enemy >= 0 ? ' · CONTACT ' : ' · ') + Math.round(Math.hypot(p.pos.x - g.pos.x, p.pos.z - g.pos.z)) + ' m';
+  });
 }
 
 export function updateMarker() {

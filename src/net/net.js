@@ -23,6 +23,8 @@ import { lightningStrike } from '../game/weather.js';
 import { updateHUD } from '../ui/hud.js';
 import { say, feed, radio, showHit, showDamage } from '../ui/hud.js';
 import { openTransport, randomCode } from './transport.js';
+import { addPing, applyPing } from '../game/ping.js';
+import { applyLog } from '../game/logs.js';
 
 export const net = {
   role: 'solo',        // solo | host | client
@@ -103,6 +105,7 @@ export function syncPlayersToRoster() {
     if (r.id === net.myId) { G.local.id = r.id; G.local.name = r.name; return G.local; }
     const p = byId.get(r.id) ?? createPlayer({ id: r.id, name: r.name });
     p.name = r.name; p.netPos ??= p.pos.clone();
+    if (net.peers.get(r.id)?.loadout) p.netLoadout = net.peers.get(r.id).loadout;
     return p;
   });
 }
@@ -138,6 +141,10 @@ function onClientConnected(conn) {
       alertNoise(p.pos, 8);
     } else if (m.t === 'deploy' && p && p.alive && !p.downed && p.turrets > 0) {
       p.turrets--; makeTurret({ owner: p, x: m.x, z: m.z, yaw: m.y }); feed(p.name + ' deployed a turret');
+    } else if (m.t === 'ping' && p && p.alive && Array.isArray(m.p) && m.p.length === 3) {
+      addPing(p, m.p.map(Number), Number.isInteger(m.e) ? m.e : -1);
+    } else if (m.t === 'loadout' && Array.isArray(m.l)) {
+      const l = m.l.slice(0, 4).map(String); net.peers.get(id).loadout = l; if (p) p.netLoadout = l;   // checked against the mission in loadoutFor
     } else if (m.t === 'bye') conn.close();
   });
   conn.onClose(() => {
@@ -219,7 +226,7 @@ const STATES = ['patrol', 'investigate', 'search', 'engage'];
 
 function snapshot() {
   return {
-    t: 'snap', e: r2(G.elapsed), o: G.objective, c: [...G.objState.collected], h: r2(G.objState.hold), ot: r2(G.objState.t),
+    t: 'snap', e: r2(G.elapsed), o: G.objective, c: [...G.objState.collected], h: r2(G.objState.hold), ot: r2(G.objState.t), v: G.objState.votes ?? null,
     ps: Object.fromEntries(Object.values(G.props).map(p => [p.id, p.style])),
     pu: G.pickups.map(k => (k.used ? 1 : 0)).join(''),
     pl: G.players.map(p => {
@@ -280,7 +287,7 @@ function applySnapshot(s) {
   if (G.status === 'briefing' || !G.mission) return;
   G.elapsed = s.e;
   if (s.o !== G.objective) { G.objective = s.o; G.objStartRan = true; }
-  G.objState.collected = new Set(s.c); G.objState.hold = s.h; G.objState.t = s.ot ?? 0;
+  G.objState.collected = new Set(s.c); G.objState.hold = s.h; G.objState.t = s.ot ?? 0; G.objState.votes = s.v ?? undefined;
   for (const [id, style] of Object.entries(s.ps)) if (G.props[id] && G.props[id].style !== style) G.props[id].setStyle(style);
   [...s.pu].forEach((u, i) => { const k = G.pickups[i]; if (k) { k.used = u === '1'; k.g.visible = !k.used; } });
   for (const row of s.pl) {
@@ -340,6 +347,8 @@ function applyFx(ev) {
     case 'dmg': showDamage(G.local, ev.src ? new THREE.Vector3(ev.src[0], 0, ev.src[1]) : null); break;
     case 'resupply': resupplyPlayer(G.local); break;
     case 'tp': G.local.pos.set(ev.x, 0, ev.z); break;
+    case 'ping': applyPing(ev); break;
+    case 'log': applyLog(ev.id); break;
   }
 }
 
@@ -389,4 +398,8 @@ export function sendGrenade(pos, vel, kind = 'frag') { net.hostConn?.send({ t: '
 
 
 /** Client: ask the host to place a turret. */
+/** Client: ask the host to share a ping (see game/ping.js). */
+export function sendPing(at, e) { net.hostConn?.send({ t: 'ping', p: at.map(v => Math.round(v * 100) / 100), e }); }
+/** Client: tell the host which guns this player chose for the briefed mission. */
+export function sendLoadout(list) { net.hostConn?.send({ t: 'loadout', l: list }); }
 export function sendDeploy(x, z, y) { net.hostConn?.send({ t: 'deploy', x: r2(x), z: r2(z), y: r2(y) }); }

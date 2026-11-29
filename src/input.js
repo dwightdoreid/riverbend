@@ -9,6 +9,7 @@ import { reload, throwGrenade, switchWeapon, WEAPONS } from './game/weapons.js';
 import { deployTurret } from './game/turrets.js';
 import { pause } from './game/flow.js';
 import { say } from './ui/hud.js';
+import { ping } from './game/ping.js';
 
 const keys = new Set();
 export const settings = { sensitivity: 1 };
@@ -79,6 +80,7 @@ export function setupInput() {
     if (!playing() || performance.now() - lastTouch < 1000) return; // ignore touch-emulated clicks
     initAudio();
     if (e.button === 0) setFire(true);
+    if (e.button === 1) { e.preventDefault(); ping(me()); }
     if (e.button === 2) {
       if (document.pointerLockElement === canvas) { me().aiming = true; rmbAim = true; }
       else { rightDrag = true; dragLast = [e.clientX, e.clientY]; }
@@ -123,6 +125,7 @@ export function setupInput() {
     else if (k === 't') deployTurret(p);
     else if (k === 'v') throwGrenade(p, 'smoke');
     else if (k === 'x') throwGrenade(p, 'emp');
+    else if (k === 'z') ping(p);
   });
   document.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => { keys.clear(); if (me()) me().input.trigger = me().input.semi = false; if (playing()) pause(); });
@@ -138,6 +141,7 @@ export function setupInput() {
   $('lightBtn').onclick = () => { if (playing()) toggleLight(); };
   $('turretBtn').onclick = () => { if (playing()) deployTurret(me()); };
   $('smokeBtn').onclick = () => { if (playing()) throwGrenade(me(), 'smoke'); };
+  $('pingBtn').onclick = () => { if (playing()) ping(me()); };
   $('empBtn').onclick = () => { if (playing()) throwGrenade(me(), 'emp'); };
   $('reloadBtn').onclick = () => reload(me());
   $('grenadeBtn').onclick = () => throwGrenade(me());

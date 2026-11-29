@@ -1373,6 +1373,93 @@ async function phase4d() {
   q.value = 'low'; q.dispatchEvent(new Event('change'));   // back to the runner's setting
 }
 
+async function phase5() {
+  const flow = await import('../src/game/flow.js'), H = await import('../src/ui/hud.js'), L = await import('../src/game/loadout.js');
+  const Pg = await import('../src/game/ping.js'), Pr = await import('../src/game/progress.js'), M = await import('../src/game/mission.js'), Pl = await import('../src/game/players.js'), W = await import('../src/game/world.js');
+  const { CAMPAIGN } = await import('../src/missions/index.js');
+
+  // Damage direction: one indicator per attacker, each tracking its source as you turn.
+  flow.selectMission(0); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  G.local.yaw = 0; G.local.protectUntil = 0; G.protectUntil = 0;
+  for (const x of G.enemies) x.shot = 1e9;   // hold their fire so only these two hits show
+  hurt(G.local, 5, G.local.pos.clone().add(new THREE.Vector3(-5, 0, -5))); hurt(G.local, 5, G.local.pos.clone().add(new THREE.Vector3(6, 0, 2)));
+  await frames(2);
+  const deg = () => H.damageIndicators().map(a => Math.round(a * 180 / Math.PI)).sort((a, b) => a - b);
+  const d0 = deg(); G.local.yaw = Math.PI / 2; await frames(2); const d1 = deg();
+  check('damage indicators: one per attacker, in the right directions', d0.length === 2 && Math.abs(d0[0] + 45) < 3 && Math.abs(d0[1] - 108) < 3, d0.join(','));
+  check('damage indicators track the attacker as you turn', d1.length === 2 && d1.some(a => Math.abs(a - 45) < 3) && d1.some(a => Math.abs(a + 162) < 3), d1.join(','));
+  for (let k = 0; k < 400 && H.damageIndicators().length; k++) await frames(1);   // the HUD ages per frame
+  check('damage indicators fade out', H.damageIndicators().length === 0);
+  for (const x of G.enemies) x.shot = 1;
+
+  // Ping: a machine in view is marked and followed; otherwise the spot is marked.
+  const e = G.enemies.find(x => !x.dead);
+  let spot = null; for (let a = 0; a < 16 && !spot; a++) { const q = W.freePoint(G.local.pos.x + Math.sin(a / 16 * 6.28) * 9, G.local.pos.z - Math.cos(a / 16 * 6.28) * 9); if (W.los(G.local.pos.clone().setY(1.6), q.clone().setY(e.type.centerY))) spot = q; }
+  e.pos.copy(spot); e.home.copy(spot); e.patrol.copy(spot); e.dest.copy(spot); e.memory = 0; e.state = 'patrol';
+  G.local.yaw = Math.atan2(-(e.pos.x - G.local.pos.x), -(e.pos.z - G.local.pos.z));
+  G.local.pitch = Math.atan2(e.type.centerY - 1.6, Math.hypot(e.pos.x - G.local.pos.x, e.pos.z - G.local.pos.z)); await frames(2);
+  await tap('z');
+  const pg = G.pings.get(G.local.id);
+  check('ping on a machine marks it (CONTACT marker on screen)', pg?.enemy === G.enemies.indexOf(e) && /CONTACT/.test(document.querySelector('#pings .ping')?.textContent ?? ''), pg?.enemy + ' ' + document.querySelector('#pings .ping')?.textContent);
+  e.pos.x += 2; await frames(2);
+  check('the marker follows the machine', Math.abs(G.pings.get(G.local.id).pos.x - e.pos.x) < .01);
+  G.local.pitch = -.5; G.local.yaw += 1.2; await frames(2); await tap('z');
+  check('ping elsewhere marks the spot (one ping per player)', G.pings.size === 1 && G.pings.get(G.local.id).enemy === -1);
+  const pf = G.frame; for (let k = 0; k < 600 && G.pings.size; k++) await frames(1);   // pings age per frame
+  check('pings expire', G.pings.size === 0, (G.frame - pf) + ' frames');
+
+  // Loadout: pick from unlocked guns; guns a mission introduces stay fixed; deploy uses the choice.
+  const m4 = CAMPAIGN[3], m16 = CAMPAIGN[15];
+  L.resetLoadout(m4); L.resetLoadout(m16);
+  Pr.unlockAll(CAMPAIGN.length);   // a player who has reached the end: the DMR and later guns are unlocked
+  flow.selectMission(3); await frames(3);
+  check('loadout row on the briefing', document.querySelectorAll('[data-slot]').length === 3, document.querySelectorAll('[data-slot]').length);
+  document.querySelector('[data-slot="1"]').click(); await frames(2);
+  const picked = L.chosenLoadout(m4);
+  check('a slot cycles to another unlocked gun', picked[1] !== 'shotgun' && L.unlockedGuns(3).includes(picked[1]) && new Set(picked).size === 3, picked.join(','));
+  await click('startBtn'); await frames(3);
+  check('deploy uses the chosen loadout (HUD too)', G.local.loadout.join() === picked.join() && document.querySelectorAll('#weapons button')[1].textContent.includes(WEAPON_SHORT(picked[1])), G.local.loadout.join());
+  flow.selectMission(15); await frames(3);
+  check('a gun the mission introduces is fixed (LR-40 in 16)', L.fixedSlots(m16).join() === '0' && document.querySelector('[data-slot="0"]').disabled && /NEW/.test(document.querySelector('[data-slot="0"]').textContent));
+  try { localStorage.setItem('riverbend.loadouts', JSON.stringify({ m04: ['rifle', 'rifle', 'pistol'] })); } catch { /* ignore */ }
+  check('an invalid saved loadout falls back to the default', L.chosenLoadout(m4).join() === 'rifle,shotgun,pistol', L.chosenLoadout(m4).join());
+  L.resetLoadout(m4);
+
+  // LODESTAR logs: an optional pickup per mission, saved, replayable, listed in the menu.
+  flow.selectMission(0); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  const lf = G.props.logFragment, n0 = Pr.logsFound().length;
+  teleport(lf.pos.x + 1, lf.pos.z); await frames(2);
+  check('log fragment offers a pickup', /Recover LODESTAR log 1\/20|Replay LODESTAR log 1\/20/.test(G.local.interaction?.name ?? ''), G.local.interaction?.name);
+  await holdE(1.3);
+  check('log recovered: saved, plays on the radio, shard goes dim', Pr.logsFound().includes('m01') && lf.style === 'found' && G.local.interaction?.name.startsWith('Replay'), Pr.logsFound().join() + ' ' + lf.style);
+  flow.pause(); flow.selectMission(1); await frames(3);
+  await click('missionsBtn');
+  check('menu: Logs button and the mission card mark', /Logs \(\d+\/20\)/.test(document.getElementById('logsBtn')?.textContent ?? '') && /▣ LOG/.test(document.querySelector('[data-mission="m01"] .pips')?.textContent ?? ''), document.getElementById('logsBtn')?.textContent);
+  await click('missionsBtn'); void n0;
+
+  // Ending vote (mission 20's choice), with a stand-in teammate.
+  flow.selectMission(19); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  const mate = Pl.createPlayer({ id: 7, name: 'Wren' }); mate.pos.set(30, 0, 30); G.players.push(mate);
+  const toVote = () => { for (const x of G.enemies) { x.dead = true; x.g.visible = false; } G.objective = 1; G.objState = { collected: new Set(), hold: 0, t: 0 }; G.objStartRan = true; G.ending = null; };
+  toVote(); await frames(2);
+  teleport(4, 14.6, Math.PI); await frames(2);
+  check('vote prompt at a console', /^Vote: /.test(G.local.interaction?.name ?? ''), G.local.interaction?.name);
+  await holdE(3.3); await waitSim(.3);
+  check('one vote of two: undecided, waiting for the team', !G.objState.decided && /waiting for 1/.test(document.getElementById('objectiveSub').textContent), document.getElementById('objectiveSub').textContent);
+  G.objState.votes[7] = 'shutdown'; await waitSim(.3);
+  check('a 1-1 tie goes to the first vote', G.objState.decided === G.objState.firstChoice, G.objState.decided + ' first=' + G.objState.firstChoice);
+  await waitSim(3.5);
+  check('the winning ending plays', S().status === 'won' && G.ending === G.objState.decided, S().status + ' ' + G.ending);
+  await click('replayBtn'); godMode(); await frames(3); mate.alive = true; if (!G.players.includes(mate)) G.players.push(mate);
+  toVote(); G.objState.votes = { 7: 'shutdown' }; G.objState.firstVote = G.elapsed; G.objState.firstChoice = 'shutdown'; await waitSim(.3);
+  check('after one vote, the team has 20 s', !G.objState.decided);
+  G.objState.firstVote -= 21; await waitSim(.3);
+  check('the window runs out -> decided by the votes cast', G.objState.decided === 'shutdown');
+  await waitSim(3.5);
+  G.players = G.players.filter(q => q !== mate);
+}
+const WEAPON_SHORT = k => ({ rifle: 'RIFLE', pistol: 'PISTOL', shotgun: 'SHOTGUN', dmr: 'DMR', spistol: 'P12-S', launcher: 'LR-40', arc: 'ARC' })[k] ?? k.toUpperCase();
+
 async function run() {
   G.simSteps = 6;
   try { localStorage.removeItem('riverbend.progress.v1'); } catch { /* ignore */ }
@@ -1380,7 +1467,7 @@ async function run() {
   document.getElementById('quality').dispatchEvent(new Event('change'));
   if (ONLY === 'spawns') { await spawnSafety(); }
   else if (ONLY) {
-    const fns = { m03: mission03, m04: mission04, m05: mission05, m06: mission06, m07: mission07, m08: mission08, m09: mission09, m10: mission10, m11: mission11, m12: mission12, m13: mission13, m14: mission14, m15: mission15, m16: mission16, m17: mission17, m18: mission18, m19: mission19, m20: mission20, p4a: phase4a, p4b: phase4b, p4c: phase4c, p4d: phase4d };
+    const fns = { m03: mission03, m04: mission04, m05: mission05, m06: mission06, m07: mission07, m08: mission08, m09: mission09, m10: mission10, m11: mission11, m12: mission12, m13: mission13, m14: mission14, m15: mission15, m16: mission16, m17: mission17, m18: mission18, m19: mission19, m20: mission20, p4a: phase4a, p4b: phase4b, p4c: phase4c, p4d: phase4d, p5: phase5 };
     await fns[ONLY]();
   }
   if (ONLY) {
@@ -1415,6 +1502,7 @@ async function run() {
   await phase4b();
   await phase4c();
   await phase4d();
+  await phase5();
 
   // Leave the game running for the CDP real-mouse check in smoke_test.py.
   if (S().status !== 'playing') await click(document.getElementById('replayBtn') ? 'replayBtn' : 'restartBtn');

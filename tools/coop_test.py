@@ -175,6 +175,40 @@ def main():
         host.mod('/src/game/props.js', f"m.damageProp({G}.props.genA, 300); return true")
         check('generator damage syncs to client', client.wait_for(f"{G}.props.genA.hp < {G}.props.genA.maxHp"))
 
+        # Pings: a client's ping goes through the host to everyone; the host's reaches the client.
+        client.mod('/src/game/ping.js', f"m.ping({G}.local); return true")
+        check('client ping reaches the host', host.wait_for(f"{G}.pings.has(1)"))
+        check('client sees its own ping (relayed back)', client.wait_for(f"{G}.pings.has(1) && {G}.pings.get(1).name === 'You'"))
+        host.mod('/src/game/ping.js', f"m.ping({G}.local); return true")
+        check('host ping shows on the client, with the host\'s name', client.wait_for(f"{G}.pings.has(0) && {G}.pings.get(0).name !== 'You'"), client.js(f"{G}.pings.get(0)?.name"))
+
+        # LODESTAR log found by the client: recorded for both players.
+        client.js(f"(() => {{ const q = {G}.props.logFragment.pos; {G}.local.pos.set(q.x + 1, 0, q.z); }})()")
+        host.wait_for(f"(() => {{ const p = {G}.players.find(q => !q.local), q = {G}.props.logFragment.pos; return Math.hypot(p.pos.x - q.x - 1, p.pos.z - q.z) < .5; }})()")
+        client.key('keydown', 'e'); host.wait_sim(1.4); client.key('keyup', 'e')
+        check('client recovers a log: host and client both keep it', host.wait_for("import('/src/game/progress.js').then(m => m.logsFound().includes('m04'))") and client.wait_for("import('/src/game/progress.js').then(m => m.logsFound().includes('m04'))"))
+
+        # Loadout: the client's own choice (reordered guns) is used by the host for that player.
+        client.js("localStorage.setItem('riverbend.loadouts', JSON.stringify({ m04: ['pistol', 'rifle', 'shotgun'] }))")
+        client.mod('/src/game/loadout.js', f"return import('/src/net/net.js').then(n => {{ n.sendLoadout(m.chosenLoadout({G}.mission)); return true; }})")
+        host.wait_for(f"({G}.players.find(q => !q.local)?.netLoadout ?? []).join() === 'pistol,rifle,shotgun'")
+        host.mod('/src/game/flow.js', "m.selectMission(3); m.deploy(); return true")
+        check('client loadout choice applies (host and client)', client.wait_for(f"{G}.status === 'playing' && {G}.local.loadout.join() === 'pistol,rifle,shotgun'")
+              and host.wait_for(f"{G}.players.find(q => !q.local).loadout.join() === 'pistol,rifle,shotgun'"), host.js(f"{G}.players.find(q => !q.local).loadout.join()"))
+
+        # Ending vote (mission 20): host votes Restore, client votes Shut down -> a tie goes to the first vote.
+        host.mod('/src/game/flow.js', "m.selectMission(19); m.deploy(); return true")
+        client.wait_for(f"{G}.status === 'playing' && {G}.mission.id === 'm20'")
+        host.js(f"{G}.local.health = 1e6; for (const e of {G}.enemies) {{ e.dead = true; e.g.visible = false; }} {G}.objective = 1; {G}.objState = {{ collected: new Set(), hold: 0, t: 0 }}; {G}.objStartRan = true")
+        client.wait_for(f"{G}.objective === 1")
+        host.js(f"{G}.local.pos.set(4, 0, 14.6)")
+        host.key('keydown', 'e'); host.wait_sim(3.4); host.key('keyup', 'e')
+        check('one vote in: the client sees the team vote waiting', client.wait_for("/Team vote · .*waiting for 1/.test(document.getElementById('objectiveSub').textContent)"), client.js("document.getElementById('objectiveSub').textContent"))
+        client.js(f"{G}.local.pos.set(-4, 0, 14.6)")
+        host.wait_for(f"(() => {{ const p = {G}.players.find(q => !q.local); return Math.hypot(p.pos.x + 4, p.pos.z - 14.6) < .5; }})()")
+        client.key('keydown', 'e'); host.wait_sim(3.4); client.key('keyup', 'e')
+        check('tie -> first vote wins; both get the same ending', client.wait_for(f"{G}.status === 'won' && {G}.ending === 'restore'", 40) and host.js(f"{G}.ending") == 'restore', str(host.js(f"JSON.stringify({G}.objState.votes)")) + ' ' + str(client.js(f"{G}.ending")))
+
         # Leave and rejoin mid-mission: drop in at the next checkpoint.
         client.mod('/src/net/net.js', "return m.leave().then(() => true)")
         check('client leaves cleanly', host.wait_for(f"{G}.net.roster.length === 1 && {G}.players.length === 1") and client.js(f"{G}.net.role") == 'solo')

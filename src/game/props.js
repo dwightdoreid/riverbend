@@ -398,6 +398,21 @@ const PROP_TYPES = {
     };
   },
 
+  // LODESTAR log fragment: a small glowing data shard that hovers and turns. Styles 'new', 'found' (dim).
+  logfragment(parent, def) {
+    const [x, z] = def.at, root = new THREE.Group(); parent.add(root);
+    const lit = emissive(0x6fe3d0, 2.2), dim = emissive(0x3d7d74, .5);
+    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(.16, 0), lit); shard.scale.y = 1.8; root.add(shard);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.26, .015, 6, 24), lit); ring.rotation.x = Math.PI / 2; root.add(ring);
+    box(root, x, .05, z, .5, .1, .5, 'dark');
+    shard.position.set(x, 1.1, z); ring.position.set(x, .9, z);
+    return {
+      root, def, pos: new THREE.Vector3(x, 1.1, z),
+      setStyle(s) { shard.material = ring.material = s === 'found' ? dim : lit; },
+      update(t) { shard.rotation.y = t * 1.6; shard.position.y = 1.1 + Math.sin(t * 2.2) * .07; ring.scale.setScalar(1 + Math.sin(t * 3) * .08); },
+    };
+  },
+
   // Test point for proving a section dead before earthing it. def: { at, node, label }.
   // Styles: 'idle', 'dead' (proven dead), 'live' (tested live).
   testpoint(parent, def) {
@@ -777,7 +792,7 @@ const PROP_TYPES = {
   },
 };
 
-const DEFAULT_STYLE = { terminal: 'amber', extraction: 'idle', survivor: 'present', panel: 'off', floodlight: 'off', truck: 'present', barricade: 'present', generator: 'running', door: 'closed', train: 'present', drive: 'present', payphone: 'idle', marker: 'idle', cable: 'live', mimic: 'idle', lever: 'normal', turbine: 'braked', relay: 'idle', beacon: 'on', battery: 'parked', camera: 'on', switchgear: 'open', testpoint: 'idle', gasTurbine: 'cold', vent: 'active', valve: 'closed', heatZone: 'on', mirrorNode: 'copying', controlPoint: 'neutral' };
+const DEFAULT_STYLE = { terminal: 'amber', extraction: 'idle', survivor: 'present', panel: 'off', floodlight: 'off', truck: 'present', barricade: 'present', generator: 'running', door: 'closed', train: 'present', drive: 'present', payphone: 'idle', marker: 'idle', cable: 'live', mimic: 'idle', lever: 'normal', turbine: 'braked', relay: 'idle', beacon: 'on', battery: 'parked', camera: 'on', switchgear: 'open', testpoint: 'idle', logfragment: 'new', gasTurbine: 'cold', vent: 'active', valve: 'closed', heatZone: 'on', mirrorNode: 'copying', controlPoint: 'neutral' };
 
 export function spawnProps(defs) {
   G.props = {};

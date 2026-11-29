@@ -162,4 +162,5 @@ There are 13 environments, and some are reused with different lighting or layout
    - Done: 4b, music and audio: adaptive procedural soundtrack, ambience beds, positional effects, footsteps.
    - Done: 4c, effects: tracers, sparks, dust, explosions with debris and scorch, machine wrecks, camera shake, muzzle light, casings.
    - Done: 4d, performance: Auto graphics with a frame-rate safety net (resolution, then preset), saved setting, `?fps=1` readout.
-   - Next: 4e balancing (including par times).
+   - 4e balancing: measured par times (autopilot), mission 15 stealth rework, enemy pathfinding fix, mission 8 switching rework. Next: difficulty tuning from playtests.
+6. **Done: Phase 5, squad features:** damage direction indicators, loadout choice (unlocked guns), co-op ping, LODESTAR log fragments, ending vote.

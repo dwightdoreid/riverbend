@@ -7,7 +7,7 @@
 import { THREE } from '../engine/three.js';
 import { world, moveBlocked } from './world.js';
 
-const CELL = 1, CLEARANCE = .32, BODY = .22;   // BODY: the machines' collision radius (bots.js botMove)
+const CELL = 1, CLEARANCE = .32, BODY = .3;    // BODY: the machines' collision radius (.22, bots.js botMove) plus a margin, so routes don't graze corners
 const nav = { grid: null, w: 0, h: 0, ox: 0, oz: 0, dirty: false, sig: 0, builtAt: 0 };
 
 export function markNavDirty() { nav.dirty = true; }

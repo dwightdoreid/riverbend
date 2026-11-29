@@ -13,6 +13,9 @@ import { spawnProps, spawnPickups, repairProp, rebootProp, isDown } from './prop
 import { clearTurrets, snapshotTurrets, restoreTurrets } from './turrets.js';
 import { clearBossFx } from './bosses.js';
 import { resetBlackout, updateBlackout } from './blackout.js';
+import { clearPings } from './ping.js';
+import { logProp, collectLog, logNumber, LOG_COUNT } from './logs.js';
+import { loadoutFor } from './loadout.js';
 import { setupSwitching, switchCandidate, switchAction, isClosed, isLocked, nodeLive, goalReached, programmeStep, programmeShown, switchingSnapshot, restoreSwitching } from './switching.js';
 import { setupWeather } from './weather.js';
 import { setupStealth, raiseAlarm, intrusion, wakeGuards } from './stealth.js';
@@ -78,18 +81,18 @@ export function prepareMission(mission, checkpoint = null) {
   G.mission = mission; G.elapsed = 0; G.protectUntil = SPAWN_PROTECTION;
   G.messages.length = 0; G.scripts = []; G.fired = new Set();
   G.objective = 0; G.objState = freshObjState(); G.objStartRan = false; G.missionStartRan = false;
-  spawnProps(mission.props);
+  spawnProps([...mission.props, ...logProp(mission)]);
   setupEscort(mission.escort);
   setupSwitching();
   setupWeather();
   setupStealth();
-  clearVfx();
+  clearVfx(); clearPings();
   setupSync();
   G.ending = null;
   spawnPickups(mission.pickups ?? []);
   spawnEnemies(mission.enemies ?? []);
   G.players.forEach((p, i) => {
-    resetPlayer(p, mission.spawns[i % mission.spawns.length], mission.loadout);
+    resetPlayer(p, mission.spawns[i % mission.spawns.length], loadoutFor(p, mission));
     // Safety net: never start a player inside level geometry or a prop.
     if (moveBlocked(p.pos.x, p.pos.z)) { const f = freePoint(p.pos.x, p.pos.z); console.warn('Spawn ' + i + ' of ' + mission.id + ' is blocked; moved', p.pos.toArray(), '->', f.toArray()); p.pos.copy(f); }
     p.flashlight = false; p.turrets = mission.turrets ?? 0; p.smokes = mission.smokes ?? 0; p.emps = mission.emps ?? 0;
@@ -180,6 +183,7 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function objectiveTargets(o = currentObjective()) {
   if (!o) return [];
   if (o.type === 'collect' || o.type === 'destroy') return o.targets.filter(t => !G.objState.collected.has(t));
+  if (o.type === 'vote') return Object.keys(o.options);
   if (o.type === 'capture' || o.type === 'sync') { const ids = syncPoints().filter(p => p.style !== 'held').map(p => p.id); return ids.length ? ids : syncPoints().map(p => p.id); }
   if (o.type === 'uplink') { const down = o.targets.filter(t => G.props[t].style !== (o.onlineStyle ?? 'online')); return down.length ? down : o.targets; }
   return o.target ? [o.target] : [];
@@ -213,6 +217,11 @@ export function objectiveText() {
   if (o.type === 'capture') sub = (o.sub ? o.sub + ' · ' : '') + pts();
   if (o.type === 'sync' && G.grid) sub = 'Sync ' + Math.floor(Math.min(1, G.objState.hold / o.time) * 100) + '% · ' + G.grid.f.toFixed(2) + ' Hz · ' + pts();
   if (o.watch && G.props[o.watch]) { const q = G.props[o.watch]; sub += ' · ' + (q.label ?? q.id) + ' ' + (q.cap >= .99 ? 'SECURE' : Math.round((1 - q.cap) / 2 * 100) + '% OVERRIDDEN'); }
+  if (o.type === 'vote' && G.players.length > 1) {
+    const v = G.objState.votes ?? {}, n = Object.keys(v).length, waiting = G.players.filter(isActive).length - n;
+    const tally = Object.entries(o.options).map(([id, opt]) => opt.label + ' ' + Object.values(v).filter(x => x === id).length).join(' · ');
+    sub = 'Team vote · ' + tally + (n ? ' · ' + (waiting > 0 ? 'waiting for ' + waiting + ' · ' + Math.max(0, Math.ceil((o.window ?? 20) - (G.elapsed - G.objState.firstVote))) + ' s' : 'deciding') : ' · each player votes at a console');
+  }
   if (o.type === 'switching') {
     // Below Lineman the switching programme is read out step by step; on Lineman only the goal.
     const s = programmeShown() ? programmeStep() : null;
@@ -303,6 +312,18 @@ export function updateObjective(dt) {
       if (n >= total) { completeObjective(alive[0] ?? G.local); return; }
       updateHUD();
     }
+  } else if (o.type === 'vote') {
+    // Ending vote: decided when every active player has voted, or `window` seconds after the
+    // first vote. Majority wins; a tie goes to the option that got the first vote.
+    const v = G.objState.votes; if (!v || G.objState.decided) return;
+    const n = Object.keys(v).length;
+    if (n < alive.length && G.elapsed - G.objState.firstVote < (o.window ?? 20)) return;
+    const counts = Object.fromEntries(Object.keys(o.options).map(id => [id, Object.values(v).filter(x => x === id).length]));
+    const top = Math.max(...Object.values(counts)), leaders = Object.keys(counts).filter(id => counts[id] === top);
+    const win = leaders.length === 1 ? leaders[0] : G.objState.firstChoice;
+    G.objState.decided = win;
+    if (G.players.length > 1) feed('Team vote: ' + o.options[win].label + ' (' + Object.keys(o.options).map(id => counts[id]).join('–') + ')');
+    runEvents(o.options[win].events);
   } else if (o.type === 'switching') {
     if (goalReached(o.goal)) completeObjective(alive[0] ?? G.local);
   } else if (o.type === 'survive') {
@@ -485,6 +506,17 @@ function interactionCandidate(p) {
   for (const q of Object.values(G.props)) {
     if (q.use && !q.used && flat(q.pos, p.pos) < (q.use.reach ?? 2.4)) return { type: 'use', obj: q, name: q.use.action, time: q.use.time ?? 2 };
   }
+  // Ending vote: each player votes at a console (and can change their mind until it's decided).
+  if (o?.type === 'vote' && !G.objState.decided) {
+    for (const id of Object.keys(o.options)) {
+      if (flat(p.pos, posOf(id)) >= (o.reach ?? 2.6)) continue;
+      const mine = G.objState.votes?.[p.id] === id, label = o.options[id].label;
+      return { type: 'vote', obj: id, name: mine ? 'Your vote: ' + label : (G.players.length > 1 ? 'Vote: ' : '') + label, time: mine ? 1e9 : o.time ?? 2 };
+    }
+  }
+  // LODESTAR log fragment (optional).
+  const lf = G.props.logFragment;
+  if (lf && flat(lf.pos, p.pos) < 1.8) return { type: 'log', obj: lf, name: (lf.style === 'found' ? 'Replay' : 'Recover') + ' LODESTAR log ' + logNumber(G.mission.id) + '/' + LOG_COUNT, time: lf.style === 'found' ? .5 : 1 };
   if (kind === 'switching') { const s = switchCandidate(p); if (s) return s; }
   for (const q of Object.values(G.props)) {
     if (q.downStyle && q.style === q.downStyle && flat(q.pos, p.pos) < 3.2) {
@@ -516,6 +548,14 @@ export function updateInteract(p, dt) {
   if (c.type === 'takedown') { if (!c.obj.dead && c.obj.state === 'patrol') { damageEnemy(c.obj, 1e6, false, p, { explosive: true }); feed('Silent takedown'); } return; }
   if (c.type === 'use') { c.obj.used = true; sfxFor(p, 'objective'); runEvents(c.obj.use.events); updateHUD(); return; }
   if (c.type === 'switch') { switchAction(c.obj, p); updateHUD(); return; }
+  if (c.type === 'log') { collectLog(p); sfxFor(p, 'objective'); return; }
+  if (c.type === 'vote') {
+    const S = G.objState; S.votes ??= {};
+    if (!Object.keys(S.votes).length) { S.firstVote = G.elapsed; S.firstChoice = c.obj; }
+    S.votes[p.id] = c.obj; sfxFor(p, 'objective');
+    if (G.players.length > 1) feed((p.local ? 'You' : p.name) + ' voted: ' + currentObjective().options[c.obj].label);
+    updateHUD(); return;
+  }
   if (c.type === 'reboot') { rebootProp(c.obj); sfxFor(p, 'objective'); feed((p.local ? 'You' : p.name) + ' rebooted ' + (c.obj.label ?? 'equipment')); updateHUD(); return; }
   if (c.type === 'repair') { repairProp(c.obj); sfxFor(p, 'objective'); feed((p.local ? 'You' : p.name) + ' patched ' + (c.obj.label ?? 'equipment')); return; }
   if (c.type === 'objective') {

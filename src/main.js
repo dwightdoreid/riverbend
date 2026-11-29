@@ -25,6 +25,7 @@ import { updateHeat } from './game/heat.js';
 import { updateSoundtrack } from './game/soundtrack.js';
 import { isClient, netTick, interpolate, updateRemotePlayers } from './net/net.js';
 import { setupInput, sampleInput, settings } from './input.js';
+import { updatePings } from './game/ping.js';
 import { setupGraphics, updateGraphics } from './game/graphics.js';
 
 fetch('vendor/LICENSE-three.txt').then(r => r.text()).then(t => { $('license').textContent = t; }).catch(() => {});
@@ -108,7 +109,7 @@ function tick(now) {
   if (G.status === 'playing') {
     for (let i = 0; i < G.simSteps && G.status === 'playing'; i++) (isClient() ? clientStep : step)(dt);
     if (G.status === 'playing') {
-      updateCamera(G.local); updateViewModel(G.local); updateUI(dt);
+      updateCamera(G.local); updateViewModel(G.local); updatePings(dt); updateUI(dt);
       if (G.frame % 3 === 0) { drawMap(); updateMarker(); }
       updateProps(objectiveTargets());
       flashlight.intensity = G.local.flashlight ? FLASHLIGHT_INTENSITY : 0;

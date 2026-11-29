@@ -7,7 +7,12 @@ import { unlockedCount, bestTime, medalsFor } from '../game/progress.js';
 import { DIFFICULTIES, diff, setDifficulty } from '../game/difficulty.js';
 import { MEDALS, parFor } from '../game/medals.js';
 import { deploy, resume, restart, retry, selectMission, nextMission, hasNextMission } from '../game/flow.js';
-import { net, isHost, isClient, inCoop, hostGame, joinGame, leave, onNetChange, broadcastBrief } from '../net/net.js';
+import { net, isHost, isClient, inCoop, hostGame, joinGame, leave, onNetChange, broadcastBrief, sendLoadout } from '../net/net.js';
+import { chosenLoadout, cycleSlot, fixedSlots, unlockedGuns } from '../game/loadout.js';
+import { LOGS } from '../missions/logs.js';
+import { LOG_COUNT, logTitle } from '../game/logs.js';
+import { logsFound } from '../game/progress.js';
+import { WEAPONS } from '../game/weapons.js';
 
 const transportKind = new URLSearchParams(location.search).get('net') === 'local' ? 'local' : 'peer';
 let lastMenu = null;   // re-render function for the current menu state
@@ -35,6 +40,22 @@ function buttons(list) {
 }
 
 const missionsButton = () => !isClient() && { label: 'Missions', id: 'missionsBtn', onClick: () => toggleMissionList() };
+const logsButton = () => !isClient() && logsFound().length > 0 && { label: 'Logs (' + logsFound().length + '/' + LOG_COUNT + ')', id: 'logsBtn', onClick: () => toggleLogs() };
+// The Logs panel: every LODESTAR log found so far, in mission order.
+function toggleLogs() {
+  const list = $('missionList');
+  $('coopPanel').classList.add('hidden');
+  if (!list.classList.contains('hidden') && list.dataset.view === 'logs') { list.classList.add('hidden'); $('briefing').classList.toggle('hidden', G.status !== 'briefing'); return; }
+  list.dataset.view = 'logs'; list.innerHTML = '';
+  const found = logsFound();
+  for (const m of CAMPAIGN) {
+    if (!LOGS[m.id]) continue;
+    const el = document.createElement('div'); el.className = 'log-card' + (found.includes(m.id) ? '' : ' missing');
+    el.innerHTML = found.includes(m.id) ? '<strong>' + logTitle(m.id) + '</strong>' + LOGS[m.id].text : '<strong>' + m.number + ' / ' + m.codename + '</strong>Not found yet';
+    list.append(el);
+  }
+  list.classList.remove('hidden'); $('briefing').classList.add('hidden'); $('scorecard').classList.add('hidden');
+}
 const coopButton = () => ({ label: inCoop() ? 'Co-op room' + (net.roster.length ? ' (' + net.roster.length + ')' : '') : 'Co-op', id: 'coopBtn', onClick: () => toggleCoop() });
 // Difficulty: a three-way selector on the briefing. The host (or solo player) picks; clients see
 // the host's choice, locked.
@@ -45,6 +66,21 @@ function difficultyPicker() {
 }
 function bindDifficulty() {
   for (const el of document.querySelectorAll('[data-difficulty]')) el.onclick = () => { setDifficulty(el.dataset.difficulty); if (isHost()) broadcastBrief(); showBriefing(G.mission); };
+}
+// Loadout: one button per gun slot; clicking cycles it through the unlocked guns (right-click
+// goes back). Guns the mission introduces are fixed (NEW). Everyone picks their own in co-op.
+function loadoutPicker(m) {
+  const list = chosenLoadout(m), fixed = fixedSlots(m), pool = unlockedGuns(CAMPAIGN.indexOf(m)), spare = pool.length > list.length;
+  return '<div class="loadout" aria-label="Loadout"><span class="loadout-label">LOADOUT</span>' + list.map((w, i) =>
+    '<button data-slot="' + i + '"' + (fixed.includes(i) || !spare ? ' disabled' : '') + ' title="' + WEAPONS[w].name + '">' + (i + 1) + ' ' + WEAPONS[w].short.toUpperCase()
+    + (fixed.includes(i) ? ' <em>NEW</em>' : spare ? ' <em>▸</em>' : '') + '</button>').join('') + '</div>';
+}
+function bindLoadout(m) {
+  for (const el of document.querySelectorAll('[data-slot]')) {
+    const go = dir => { cycleSlot(m, +el.dataset.slot, dir); if (isClient()) sendLoadout(chosenLoadout(m)); showBriefing(m); };
+    el.onclick = () => go(1);
+    el.oncontextmenu = e => { e.preventDefault(); go(-1); };
+  }
 }
 /** A row of medal badges: earned ones lit, new ones flagged. */
 function medalRow(m, earned, fresh = []) {
@@ -61,13 +97,14 @@ export function showBriefing(m) {
   $('briefing').innerHTML = '<p>' + b.body + '</p><div class="stages">'
     + b.stages.map(([head, line1, line2]) => '<div class="stage"><strong>' + head + '</strong>' + line1 + '<br>' + line2 + '</div>').join('')
     + '</div><p>' + b.tip + '</p>'
-    + difficultyPicker() + medalRow(m, medalsFor(m.id));
-  bindDifficulty();
+    + difficultyPicker() + loadoutPicker(m) + medalRow(m, medalsFor(m.id));
+  bindDifficulty(); bindLoadout(m);
+  if (isClient()) sendLoadout(chosenLoadout(m));
   if ($('coopPanel').classList.contains('hidden')) $('briefing').classList.remove('hidden');
   $('scorecard').classList.add('hidden');
   lastMenu = () => buttons([
     isClient() ? waitingButton : { label: isHost() ? 'Deploy squad (' + net.roster.length + ')' : (b.deploy ?? 'Deploy'), primary: true, onClick: deploy },
-    missionsButton(), coopButton(),
+    missionsButton(), logsButton(), coopButton(),
   ]);
   lastMenu();
 }
@@ -75,7 +112,8 @@ export function showBriefing(m) {
 function toggleMissionList() {
   const list = $('missionList');
   $('coopPanel').classList.add('hidden');
-  if (!list.classList.contains('hidden')) { list.classList.add('hidden'); $('briefing').classList.toggle('hidden', G.status !== 'briefing'); return; }
+  if (!list.classList.contains('hidden') && list.dataset.view !== 'logs') { list.classList.add('hidden'); $('briefing').classList.toggle('hidden', G.status !== 'briefing'); return; }
+  list.dataset.view = 'missions';
   const unlocked = unlockedCount();
   list.innerHTML = '';
   CAMPAIGN.forEach((m, i) => {
@@ -84,7 +122,7 @@ function toggleMissionList() {
     el.dataset.mission = m.id;
     el.innerHTML = '<strong>' + m.number + ' / ' + m.codename + '</strong>' + m.title
       + '<small>' + (locked ? 'Locked · complete the previous mission' : best !== null ? 'Best ' + timeText(best) : 'Not completed') + '</small>'
-      + (locked ? '' : '<small class="pips">' + MEDALS.map(d => medalsFor(m.id).includes(d.id) ? '◆' : '◇').join('') + '</small>');
+      + (locked ? '' : '<small class="pips">' + MEDALS.map(d => medalsFor(m.id).includes(d.id) ? '◆' : '◇').join('') + (LOGS[m.id] ? '<span class="logpip' + (logsFound().includes(m.id) ? ' got' : '') + '" title="LODESTAR log">' + (logsFound().includes(m.id) ? ' ▣ LOG' : ' ▢ LOG') + '</span>' : '') + '</small>');
     el.disabled = locked;
     el.onclick = () => selectMission(i);
     list.append(el);

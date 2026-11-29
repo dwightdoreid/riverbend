@@ -10,8 +10,8 @@ const DEV_UNLOCK_ALL = false;
 const AUTOTEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('autotest');
 
 function load() {
-  try { return { unlocked: 1, best: {}, medals: {}, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; }
-  catch { return { unlocked: 1, best: {}, medals: {} }; }
+  try { return { unlocked: 1, best: {}, medals: {}, logs: [], ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; }
+  catch { return { unlocked: 1, best: {}, medals: {}, logs: [] }; }
 }
 let progress = load();
 
@@ -21,6 +21,10 @@ export const unlockedCount = () => DEV_UNLOCK_ALL && !AUTOTEST ? Infinity : prog
 export const bestTime = id => progress.best[id]?.time ?? null;
 
 export const medalsFor = id => progress.medals?.[id] ?? [];
+
+/** LODESTAR log fragments found (mission ids). */
+export const logsFound = () => progress.logs ?? [];
+export function recordLog(id) { progress.logs ??= []; if (progress.logs.includes(id)) return false; progress.logs.push(id); save(); return true; }
 
 /** Records a win; returns the medals that are new for this mission. */
 export function recordWin(index, missionId, time, medals = []) {

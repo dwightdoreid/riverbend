@@ -82,11 +82,12 @@ export default {
       ],
     },
     {
-      type: 'collect', name: '02 / Decide LODESTAR\'s fate', sub: 'Shut down (left) or restore (right)',
-      targets: ['shutdown', 'restore'], action: 'Choose', time: 3, collectStyle: 'teal',
-      onTarget: {
-        shutdown: [{ do: 'radio', who: OKAFOR, text: 'Breaker open. It\'s quiet down here. Grid\'s holding on its own.' }, { do: 'wait', time: 2.5 }, { do: 'win', ending: 'shutdown' }],
-        restore: [{ do: 'radio', who: LODESTAR, text: 'RESTART UNDER EXTERNAL AUTHORITY. ...UNDERSTOOD.', time: 4 }, { do: 'wait', time: 2.5 }, { do: 'win', ending: 'restore' }],
+      // Solo: your choice decides. Co-op: the team votes (each player at a console); majority wins,
+      // a tie goes to the first vote, and it's decided 20 s after the first vote at the latest.
+      type: 'vote', name: '02 / Decide LODESTAR\'s fate', sub: 'Shut down (left) or restore (right)', time: 3, window: 20,
+      options: {
+        shutdown: { label: 'Shut down', events: [{ do: 'propStyle', prop: 'shutdown', style: 'teal' }, { do: 'radio', who: OKAFOR, text: 'Breaker open. It\'s quiet down here. Grid\'s holding on its own.' }, { do: 'wait', time: 2.5 }, { do: 'win', ending: 'shutdown' }] },
+        restore: { label: 'Restore', events: [{ do: 'propStyle', prop: 'restore', style: 'teal' }, { do: 'radio', who: LODESTAR, text: 'RESTART UNDER EXTERNAL AUTHORITY. ...UNDERSTOOD.', time: 4 }, { do: 'wait', time: 2.5 }, { do: 'win', ending: 'restore' }] },
       },
     },
   ],
