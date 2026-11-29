@@ -3,7 +3,7 @@
 // camera shake, the muzzle-flash light and ejected shell casings. Pools keep allocation flat;
 // counts scale with the Graphics setting (low .4, medium 1, high 1.4).
 import { THREE } from '../engine/three.js';
-import { scene } from '../engine/render.js';
+import { scene, camera, view } from '../engine/render.js';
 import { G } from './state.js';
 
 const Q = { low: .4, medium: 1, high: 1.4 };
@@ -30,9 +30,29 @@ export function sparks(pos, count = 6, color = 0xffd28a, power = 4) {
     add(m, .18 + Math.random() * .25, 'spark', { v });
   }
 }
-/** A soft puff: dust off the ground, or smoke (rising, longer, darker). */
+// How much light falls on a point: the mission's light level, or the local flashlight's beam.
+const camPos = new THREE.Vector3(), camDir = new THREE.Vector3(), toPt = new THREE.Vector3();
+function lightAt(pos) {
+  let l = view.light;
+  if (G.local?.flashlight) {
+    camera.getWorldPosition(camPos); camera.getWorldDirection(camDir);
+    const d = toPt.copy(pos).sub(camPos).length();
+    if (d < 32 && toPt.normalize().dot(camDir) > .86) l = Math.max(l, 1 - d / 40);
+  }
+  return l;
+}
+
+/** A soft puff: dust off the ground, or smoke (rising, longer, darker). In daylight it's lit
+ *  normally; in dim missions it's drawn unlit at the light level where it forms, so dust and
+ *  smoke fade into the dark (and show in the flashlight beam) instead of turning into black blobs. */
 export function puff(pos, { color = 0xb9b2a4, size = .35, grow = 1.4, life = .6, rise = .4, opacity = .45, drift = .3 } = {}) {
-  const mat = new THREE.MeshStandardMaterial({ color, transparent: true, opacity, depthWrite: false, roughness: 1 });
+  let mat;
+  if (view.light >= .85) mat = new THREE.MeshStandardMaterial({ color, transparent: true, opacity, depthWrite: false, roughness: 1 });
+  else {
+    const l = lightAt(pos) ** 2.2;   // perceived brightness: a moonlit yard is far darker than its light level
+    opacity *= .35 + .65 * l;
+    mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(l), transparent: true, opacity, depthWrite: false });
+  }
   const m = new THREE.Mesh(puffGeo, mat); m.position.copy(pos); m.scale.setScalar(size);
   return add(m, life, 'puff', { size, grow, rise, opacity, v: new THREE.Vector3((Math.random() - .5) * drift, rise, (Math.random() - .5) * drift) });
 }
