@@ -111,7 +111,7 @@ async function mission02() {
   await click('nextBtn');
   check('next mission -> 02 briefing', S().status === 'briefing' && S().mission === 'm02', S().mission);
   check('night environment', G.env.dark === true && G.env.sightScale < 1);
-  check('skimmers + sensor cones', G.enemies.filter(e => e.type.name === 'Skimmer').length === 2 && G.enemies.every(e => e.cone), G.enemies.length);
+  check('skimmers; no sensor cones on Operator (Recruit only)', G.enemies.filter(e => e.type.name === 'Skimmer').length === 2 && G.enemies.every(e => !e.cone), G.enemies.length);
 
   await click('startBtn'); godMode();
   check('m02 deploy', S().status === 'playing', S().status);
@@ -1052,6 +1052,11 @@ async function mission18() {
   G.local.health = 100; G.local.protectUntil = 0; G.protectUntil = 0; hurt(G.local, 500, null); G.local.protectUntil = 0; hurt(G.local, 500, null); await frames(2);
   await click('retryBtn'); godMode(); await frames(3);
   check('retry: west node down, rerouted doors kept', G.props.nodeW.style === 'wrecked' && !G.props.dN.mover.enabled && G.props.dW.mover.enabled && G.objState.collected.size === 1);
+  // The checkpoint came before the hall-N wave and the purge countdown: a retry replays them.
+  check('retry from "West mirror down": hall-N wave again, purge countdown restarts', G.props.purgeW.heat() === 0 && G.enemies.some(e => !e.dead && e.type.name === 'Hauler') && G.scripts.length > 0,
+    'heat=' + G.props.purgeW.heat() + ' haulers=' + G.enemies.filter(e => !e.dead && e.type.name === 'Hauler').length + ' scripts=' + G.scripts.length);
+  await waitSim(10.5);
+  check('...and the west hall purges 10 s later, as the first time', G.props.purgeW.heat() === 1);
   // Reported bug: being in hall W when the north node falls (or retrying there) sealed you in.
   for (const e of G.enemies) if (!e.dead) damageEnemy(e, 1e6, false, G.local);
   const N = G.props.nodeN, n0 = G.enemies.length;
@@ -1064,6 +1069,9 @@ async function mission18() {
   check('retry from "North mirror down" in hall W: exit open', G.checkpoint?.name === 'North mirror down' && G.local.pos.x < -12 && !G.props.dWN.mover.enabled, G.local.pos.x.toFixed(1) + ' shut=' + G.props.dWN.mover.enabled);
   teleport(0, -20); await waitSim(.6);
   check('...and it seals once everyone is out', G.props.dWN.mover.enabled);
+  check('retry from "North mirror down": east wave again', G.enemies.filter(e => !e.dead && e.type.name === 'Bulwark').length >= 2, G.enemies.filter(e => !e.dead && e.type.name === 'Bulwark').length);
+  await waitSim(10);
+  check('...and the north hall purges after its countdown', G.props.purgeN.heat() === 1 && G.props.purgeW.heat() === 1);
   for (const e of G.enemies) if (!e.dead) damageEnemy(e, 1e6, false, G.local);
   const N2 = G.props.nodeN;
   check('north node down -> Linemen came at half', G.fired.has('n-half') && N2.style === 'wrecked');
@@ -1123,7 +1131,10 @@ async function mission19() {
   for (const e of G.enemies) if (!e.dead) damageEnemy(e, 1e6, false, G.local);
   G.env.sightScale = .001; teleport(0, 24);
   const r = addEnemy({ type: 'sentry', at: [8, -12], harass: ['cpW', 'cpC', 'cpE'] });
-  await waitSim(6);
+  // About 11 m round an obstacle: give it up to 12 s to get in, then a moment to contest it.
+  const inC = () => Math.hypot(r.pos.x - P.cpC.pos.x, r.pos.z - P.cpC.pos.z) < P.cpC.r - .5, t0 = G.elapsed;
+  while (!inC() && G.elapsed - t0 < 12 && G.status === 'playing') await frames(1);
+  await waitSim(1.5);
   check('a raider walks into the nearest point and contests it', Math.hypot(r.pos.x - P.cpC.pos.x, r.pos.z - P.cpC.pos.z) < P.cpC.r && P.cpC.cap < 1, Math.hypot(r.pos.x - P.cpC.pos.x, r.pos.z - P.cpC.pos.z).toFixed(1) + ' m, cap ' + P.cpC.cap.toFixed(2));
   damageEnemy(r, 1e6, false, G.local); G.env.sightScale = 1;
   for (const p of ['cpW', 'cpC', 'cpE']) P[p].setStyle('held');
@@ -1436,6 +1447,20 @@ async function phase5() {
   await click('missionsBtn');
   check('menu: Logs button and the mission card mark', /Logs \(\d+\/20\)/.test(document.getElementById('logsBtn')?.textContent ?? '') && /▣ LOG/.test(document.querySelector('[data-mission="m01"] .pips')?.textContent ?? ''), document.getElementById('logsBtn')?.textContent);
   await click('missionsBtn'); void n0;
+
+  // Sensor cones are a Recruit aid; sensor lights show alert state on every difficulty.
+  const Dif = await import('../src/game/difficulty.js');
+  Dif.setDifficulty('recruit'); flow.selectMission(1); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  check('Recruit: sensor cones in the dark', G.enemies.length > 0 && G.enemies.every(x => x.cone), G.enemies.filter(x => x.cone).length + '/' + G.enemies.length);
+  Dif.setDifficulty('operator'); flow.selectMission(1); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  const watcher = G.enemies.find(x => !x.dead && x.g.userData.eyes?.length), eyeHex = () => watcher.g.userData.eyes[0].material.color.clone().multiplyScalar(1 / 1.7).getHex();
+  const base = watcher.g.userData.eyes[0].material.color.getHex();
+  watcher.stunned = 30;   // frozen, so the AI doesn't change the state under test
+  watcher.state = 'investigate'; watcher.memory = 5; await frames(2); const sus = eyeHex();
+  watcher.state = 'engage'; await frames(2); const hot = eyeHex();
+  watcher.state = 'patrol'; watcher.memory = 0; watcher.target = null; await frames(2); watcher.stunned = 0;
+  check('Operator: no cones, but sensor lights go yellow (suspicious) and red (engaged)', !watcher.cone && sus === 0xffd23a && hot === 0xff2a1a && watcher.g.userData.eyes[0].material.color.getHex() === base,
+    [sus, hot].map(h => h.toString(16)).join(' '));
 
   // Ending vote (mission 20's choice), with a stand-in teammate.
   flow.selectMission(19); await frames(3); await click('startBtn'); godMode(); await frames(3);

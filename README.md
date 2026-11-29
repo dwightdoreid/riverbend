@@ -19,7 +19,7 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 428 scripted solo checks (missions 01–20, phase 4–5 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 434 scripted solo checks (missions 01–20, phase 4–5 features + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
 python3 tools/coop_test.py                   # 45 co-op checks: host + client windows
@@ -124,7 +124,7 @@ Missions are plain data. Copy a file in `src/missions/`, change its contents, th
 
 Each objective can have `onStart` and `onComplete` events.
 
-**Events** (`{ do: ..., ... }`): `say`, `radio`, `feed`, `noise`, `investigate`, `propStyle`, `spawn` (enemy waves), `checkpoint`, `giveTurrets`, `wait`, `win` and `fail`. New ones go in the `EVENTS` table in `game/mission.js`.
+**Events** (`{ do: ..., ... }`): `say`, `radio`, `feed`, `noise`, `investigate`, `propStyle`, `spawn` (enemy waves), `checkpoint`, `giveTurrets`, `wait`, `win` and `fail`. New ones go in the `EVENTS` table in `game/mission.js`. A `checkpoint` saves every scripted event still to come, including the rest of the list it's in. A retry replays them, so a countdown, wave or purge scheduled just after a checkpoint still happens.
 
 **Trigger conditions** (`when`): `time`, `enter: [x, z, r]`, `near: [prop, r]`, `hold: seconds`, `collected: n`, `enemiesLeft: n`, `escort: waypointIndex`, `destroyed: [[propIds], n]`, `breaker: [id, closed]` (any switching device), `locked: id`, `live: [node, on]` and `enemyHp: [tag, fraction]`. `hold` also counts time in `survive` objectives.
 

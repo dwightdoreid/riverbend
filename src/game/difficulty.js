@@ -3,9 +3,9 @@
 import { G } from './state.js';
 
 export const DIFFICULTIES = {
-  recruit:  { label: 'Recruit',  dmg: .6,  hp: .8,   stims: 2, spread: 1.35, note: 'Machines hit softer and miss more. Two auto-stims per checkpoint.' },
+  recruit:  { label: 'Recruit',  dmg: .6,  hp: .8,   stims: 2, spread: 1.35, note: 'Machines hit softer and miss more. Two auto-stims per checkpoint. Sensor cones show where machines look in the dark.' },
   operator: { label: 'Operator', dmg: 1,   hp: 1,    stims: 1, spread: 1,    note: 'The intended balance. One auto-stim per checkpoint.' },
-  lineman:  { label: 'Lineman',  dmg: 1.4, hp: 1.25, stims: 0, spread: .8,   note: 'Machines hit harder, aim better and take more punishment. No stims, and no sensor cones in the dark.' },
+  lineman:  { label: 'Lineman',  dmg: 1.4, hp: 1.25, stims: 0, spread: .8,   note: 'Machines hit harder, aim better and take more punishment. No stims.' },
 };
 const ORDER = ['recruit', 'operator', 'lineman'];
 const KEY = 'riverbend.difficulty';

@@ -379,15 +379,27 @@ export function runEvents(list) {
   const script = { list, i: 0, wait: 0 };
   if (!advance(script)) G.scripts.push(script);
 }
+// Event lists being run right now (a checkpoint taken part-way through one saves the rest of it).
+const running = [];
 function advance(script) {
-  while (script.i < script.list.length) {
-    const ev = script.list[script.i++];
-    if (ev.do === 'wait') { script.wait = ev.time; return false; }
-    if (!EVENTS[ev.do]) { console.warn('Unknown mission event', ev); continue; }
-    EVENTS[ev.do](ev);
-    if (G.status !== 'playing') return true;
-  }
-  return true;
+  running.push(script);
+  try {
+    while (script.i < script.list.length) {
+      const ev = script.list[script.i++];
+      if (ev.do === 'wait') { script.wait = ev.time; return false; }
+      if (!EVENTS[ev.do]) { console.warn('Unknown mission event', ev); continue; }
+      EVENTS[ev.do](ev);
+      if (G.status !== 'playing') return true;
+    }
+    return true;
+  } finally { running.pop(); }
+}
+/** For checkpoints: every scripted event still to come, so a retry replays it (a countdown, a wave
+ *  and the purge after it...). Includes the rest of the list the checkpoint was taken in. */
+function pendingScripts() {
+  const out = running.filter(s => s.i < s.list.length).map(s => ({ list: s.list.slice(s.i), wait: 0 }));
+  for (const s of G.scripts) if (s.i < s.list.length || s.wait > 0) out.push({ list: s.list.slice(s.i), wait: Math.max(0, s.wait) });
+  return out;
 }
 export function updateScripts(dt) {
   for (let i = G.scripts.length - 1; i >= 0; i--) {
@@ -438,6 +450,7 @@ function takeCheckpoint(name = 'Checkpoint') {
     escort: G.escort ? { s: G.escort.s, hp: G.escort.hp } : null,
     propHp: Object.fromEntries(Object.values(G.props).filter(p => p.maxHp).map(p => [p.id, p.hp])),
     turrets: snapshotTurrets(),
+    scripts: pendingScripts(),
     switching: switchingSnapshot(),
     stealth: G.stealth ? { meter: G.stealth.meter, alarm: G.stealth.alarm, alert: G.stealth.alert, alertAt: G.stealth.alertAt, alertReason: G.stealth.alertReason } : null,
     used: Object.values(G.props).filter(q => q.used).map(q => q.id),
@@ -476,6 +489,7 @@ function applyCheckpoint(c) {
   });
   restoreTurrets(c.turrets ?? []);
   restoreSwitching(c.switching);
+  G.scripts = (c.scripts ?? []).map(s => ({ list: s.list, i: 0, wait: s.wait }));
   if (G.stealth && c.stealth) Object.assign(G.stealth, c.stealth, { waveT: G.mission.stealth?.waves?.every ?? 30 });
   if (G.stealth?.alert > 0 && G.stealth.alertAt) wakeGuards(G.stealth.alertAt);
   for (const id of c.used ?? []) if (G.props[id]) G.props[id].used = true;

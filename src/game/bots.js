@@ -286,8 +286,9 @@ export function addEnemy(def, alertAt = null) {
     rotors = T.build(g, bodyMat);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
-  // Sensor cones show where machines look in the dark (not on the hardest difficulty).
-  const cone = G.env.dark && G.difficulty !== 'lineman' ? makeCone(T) : null; if (cone) g.add(cone);
+  // Sensor cones show where machines look in the dark: an aid on Recruit only. (Every difficulty
+  // shows a machine's alert state in its sensor lights: machinemodels.js updateEyes.)
+  const cone = G.env.dark && G.difficulty === 'recruit' ? makeCone(T) : null; if (cone) g.add(cone);
   // def.fixed: spawn exactly here even inside solids (a stationary boss standing on its own plinth).
   const home = def.fixed ? new THREE.Vector3(def.at[0], 0, def.at[1]) : freePoint(...def.at), patrol = def.fixed ? home.clone() : freePoint(...(def.patrol ?? def.at));
   const e = {

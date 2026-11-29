@@ -283,11 +283,14 @@ export function machineModel(type, body) {
     tpl.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
     templates.set(type, tpl);
   }
-  const g = tpl.clone(true);
+  const g = tpl.clone(true), eyes = [], LIGHTS = Object.values(L);
   g.traverse(o => {
     if (o.material === TEMPLATE_BODY) o.material = body;
     if (o.userData.unique) o.material = o.material.clone();
+    // Sensor lights get their own material per machine, so each can show its alert state.
+    else if (LIGHTS.includes(o.material)) { o.material = o.material.clone(); o.userData.base = o.material.color.clone(); eyes.push(o); }
   });
+  g.userData.eyes = eyes;
   return collectParts(g);
 }
 /** Finds a model's tagged parts and stores them in g.userData.parts (and .beacon, .beam). */
@@ -311,7 +314,20 @@ export function bodyMaterial(color, wear) {
 const tmp = new THREE.Vector3();
 /** Per-frame motion for the modelled parts: walking legs, rolling wheels, a scanning head, and
  *  smoke and sparks once a machine is badly damaged. */
+// Sensor lights show what a machine knows, on every difficulty: their own colour while patrolling,
+// yellow while suspicious or searching, red once it has a target. (Sensor cones, which also show
+// where it's looking, are a Recruit-only aid; see bots.js.)
+const ALERT = { investigate: 0xffd23a, search: 0xffd23a, engage: 0xff2a1a };
+function updateEyes(e) {
+  const eyes = e.g.userData.eyes; if (!eyes?.length) return;
+  const want = e.dead ? null : ALERT[e.state] ?? null;
+  if (e.eyeState === want) return;
+  e.eyeState = want;
+  for (const o of eyes) { if (want === null) o.material.color.copy(o.userData.base); else o.material.color.setHex(want).multiplyScalar(1.7); }
+}
+
 export function animateMachine(e, dt) {
+  updateEyes(e);
   const parts = e.g.userData.parts; if (!parts) return;
   const last = e.lastPose ??= e.pos.clone(), speed = dt > 0 ? Math.min(8, tmp.copy(e.pos).sub(last).setY(0).length() / dt) : 0; last.copy(e.pos);
   e.gait = (e.gait ?? 0) + speed * dt * (e.type.gait ?? 4.5);
