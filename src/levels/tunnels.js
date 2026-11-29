@@ -5,6 +5,8 @@
 import { THREE } from '../engine/three.js';
 import { box, cyl, rod, sign, noiseTex, setSeed, rand } from '../engine/builders.js';
 import { block, addSolid } from '../game/world.js';
+import { lightPool } from './kit.js';
+import { merge } from '../engine/forge.js';
 
 // Walkable areas [x0, z0, x1, z1].
 const ROOMS = [
@@ -60,20 +62,33 @@ function build(w) {
     block(x, z, CELL, CELL); addSolid(x - CELL / 2, 0, z - CELL / 2, x + CELL / 2, H, z + CELL / 2);
   }
 
-  // Ceiling strip lights every 6 m in long tunnels, and cable trays along them.
+  // Ceiling strip lights every 6 m in long tunnels, and cable trays along them. The strips have no
+  // real lights (too many): each spills a soft pool onto the ceiling, floor and nearby walls, so
+  // there is a little light around every fixture and near darkness between them.
+  const pools = new THREE.Group(); w.add(pools);
+  const face = (a0, a1) => [Math.ceil((a0 + 39) / 2) * 2 - 40, Math.ceil((a1 + 39) / 2) * 2 - 40];   // wall faces on the 2 m rock grid
+  const spill = (x, z, long, [lo, hi]) => {
+    const inWater = x > WATER[0] && x < WATER[2] && z > WATER[1] && z < WATER[3];
+    lightPool(pools, x, H - .01, z, long ? 3.6 : 2, long ? 2 : 3.6, 0xcfe6ff, .3, 'down');
+    lightPool(pools, x, inWater ? .42 : .02, z, long ? 5.5 : 4.2, long ? 4.2 : 5.5, 0xcfe6ff, .13, 'up');
+    if (hi - lo > 6) return;                                   // wide rooms: the walls are out of reach
+    if (long) { lightPool(pools, x, H - 1.5, lo + .02, 4.6, 3, 0xcfe6ff, .08, 0); lightPool(pools, x, H - 1.5, hi - .02, 4.6, 3, 0xcfe6ff, .08, Math.PI); }
+    else { lightPool(pools, lo + .02, H - 1.5, z, 4.6, 3, 0xcfe6ff, .08, Math.PI / 2); lightPool(pools, hi - .02, H - 1.5, z, 4.6, 3, 0xcfe6ff, .08, -Math.PI / 2); }
+  };
   for (const [x0, z0, x1, z1] of ROOMS) {
     const long = x1 - x0 > z1 - z0;
-    if (long) for (let x = x0 + 3; x < x1 - 1; x += 6) box(w, x, H - .05, (z0 + z1) / 2, 1.4, .08, .2, strip);
-    else for (let z = z0 + 3; z < z1 - 1; z += 6) box(w, (x0 + x1) / 2, H - .05, z, .2, .08, 1.4, strip);
+    if (long) for (let x = x0 + 3; x < x1 - 1; x += 6) { box(w, x, H - .05, (z0 + z1) / 2, 1.4, .08, .2, strip); spill(x, (z0 + z1) / 2, true, face(z0, z1)); }
+    else for (let z = z0 + 3; z < z1 - 1; z += 6) { box(w, (x0 + x1) / 2, H - .05, z, .2, .08, 1.4, strip); spill((x0 + x1) / 2, z, false, face(x0, x1)); }
     if (Math.max(x1 - x0, z1 - z0) > 12) {
       if (long) for (const y of [3.1, 3.5]) rod(w, [x0 + .5, y, z0 + .35], [x1 - .5, y, z0 + .35], .07, y > 3.3 ? 'amber' : 'dark', 6);
       else for (const y of [3.1, 3.5]) rod(w, [x0 + .35, y, z0 + .5], [x0 + .35, y, z1 - .5], .07, y > 3.3 ? 'amber' : 'dark', 6);
     }
   }
 
+  merge(pools);
   // A few real lights at junctions (fixed count for the level).
   for (const [x, z] of [[-31, 28], [0, 28], [31, 28], [-31, 0], [0, 0], [31, -31], [-31, -31], [20, -18]]) {
-    const l = new THREE.PointLight(0xd8ecff, 18, 11, 1.8); l.position.set(x, H - .4, z); w.add(l);   // tight pools, dark between
+    const l = new THREE.PointLight(0xd8ecff, 11, 8.5, 1.8); l.position.set(x, H - .4, z); w.add(l);   // tight pools, dark between
   }
 
   // Flooded tunnel: water surface, a drip of rubble, warning sign.

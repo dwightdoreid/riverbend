@@ -32,14 +32,14 @@ export const FLASHLIGHT_INTENSITY = 95;
 export const ENV_PRESETS = {
   day: {},
   night: {
-    sky: '#0a121b', fog: [18, 95], hemi: [0x3a4d66, 0x0b0e12, .5], exposure: 1.15,
-    sun: { color: 0x9fb6ff, intensity: .28, pos: [35, 60, -45] }, dark: true, sightScale: .55,
+    sky: '#0a121b', fog: [18, 95], hemi: [0x3a4d66, 0x0b0e12, .3], exposure: 1.15,
+    sun: { color: 0x9fb6ff, intensity: .16, pos: [35, 60, -45] }, dark: true, sightScale: .55,
   },
   // Below ground: no sky or sun; level lights and the flashlight do the work.
   underground: {
     // Tuned by measurement: unlit rooms ~8/255 (shapes just visible), lit junction pools ~45, and the
     // flashlight adds +40-50, so it matters (the night yard in mission 02 sits at ~15).
-    sky: '#06090b', fog: [10, 48], hemi: [0x9aaab6, 0x5a6268, .55], exposure: 1.2,
+    sky: '#06090b', fog: [10, 48], hemi: [0x9aaab6, 0x5a6268, .1], exposure: 1.2,
     sun: { color: 0x000000, intensity: 0, pos: [0, 60, 0] }, dark: true, sightScale: .6,
   },
   snow: {

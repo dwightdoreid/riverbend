@@ -268,7 +268,7 @@ function makeCone(T) {
   const cg = new THREE.ConeGeometry(r, len, 18, 1, true);
   cg.rotateX(Math.PI / 2); cg.translate(0, 0, -len / 2);
   const m = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0xf3a55a, transparent: true, opacity: .045, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-  m.position.y = T.eyeY; m.rotation.x = T.coneTilt ?? 0; m.renderOrder = 2;
+  m.position.y = T.eyeY; m.rotation.x = T.coneTilt ?? 0; m.renderOrder = 2; m.userData.len = len;
   return m;
 }
 
@@ -286,7 +286,8 @@ export function addEnemy(def, alertAt = null) {
     rotors = T.build(g, bodyMat);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
-  const cone = G.env.dark ? makeCone(T) : null; if (cone) g.add(cone);
+  // Sensor cones show where machines look in the dark (not on the hardest difficulty).
+  const cone = G.env.dark && G.difficulty !== 'lineman' ? makeCone(T) : null; if (cone) g.add(cone);
   // def.fixed: spawn exactly here even inside solids (a stationary boss standing on its own plinth).
   const home = def.fixed ? new THREE.Vector3(def.at[0], 0, def.at[1]) : freePoint(...def.at), patrol = def.fixed ? home.clone() : freePoint(...(def.patrol ?? def.at));
   const e = {
@@ -519,12 +520,32 @@ export function updateBots(dt) {
   }
 }
 
+const coneFrom = new THREE.Vector3(), coneDir = new THREE.Vector3();
+/** A sensor cone: coloured by alert state, faded out with distance from the viewer (a sneaking aid
+ *  up close, not a radar across the map) and cut short at the first wall straight ahead, so it
+ *  doesn't poke through into the next room. */
+function updateCone(e, dt) {
+  const c = e.cone, m = c.material, full = c.userData.len;
+  m.color.setHex(CONE_COLORS[e.state] ?? CONE_COLORS.patrol);
+  const fade = G.local ? 1 - THREE.MathUtils.smoothstep(G.local.pos.distanceTo(e.pos), 14, 30) : 1;
+  m.opacity = .045 * fade; c.visible = fade > .01;
+  if (!c.visible) return;
+  e.coneIn = (e.coneIn ?? 0) - dt;
+  if (e.coneIn <= 0) {                                   // a few wall checks a second is plenty
+    e.coneIn = .15;
+    c.updateWorldMatrix(true, false); c.getWorldPosition(coneFrom); coneDir.set(0, 0, -1).transformDirection(c.matrixWorld);
+    const hit = castSolid(coneFrom, coneDir, full);
+    e.coneLen = hit ? Math.max(.5, hit.distance) : full;
+  }
+  c.scale.setScalar(THREE.MathUtils.damp(c.scale.x, (e.coneLen ?? full) / full, 12, dt));
+}
+
 /** Moves the model to the enemy's state: hover bob, rotors, sensor cone colour. */
 export function poseEnemy(e, dt) {
   e.flash = Math.max(0, e.flash - dt);
   e.g.position.copy(e.pos); e.g.position.y = Math.sin(G.elapsed * 2.7 + e.id) * e.type.bob; e.g.rotation.y = e.yaw;
   for (const r of e.rotors) r.rotation.y += dt * 38;
-  if (e.cone) e.cone.material.color.setHex(CONE_COLORS[e.state] ?? CONE_COLORS.patrol);
+  if (e.cone) updateCone(e, dt);
   e.type.pose?.(e, dt);
   animateMachine(e, dt);
 }
