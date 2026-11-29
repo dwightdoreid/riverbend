@@ -61,13 +61,14 @@ src/
     viewmodel.js      first-person camera and held weapon
     gunmodels.js      weapon models with gloved hands (and hands-free copies for teammates)
     machinemodels.js  machine models (templates cloned per machine), walking legs, wheels, damage smoke
+    bossmodels.js     boss models: Warden shutters, Ironwalker legs and kneel, Core rings and pylons
     nav.js            walkability grid + A* pathfinding for machines
     avatars.js        teammates' jointed bodies (walk, crouch, aim, downed) and name tags
     turrets.js        deployable auto-turrets
     blackout.js       rolling-blackout districts (lit/dark schedule, visibility)
     switching.js      breaker puzzle: live zones, interlocks, arc flash
     weather.js        wind, lightning strikes, rain
-    bosses.js         boss enemy types (Spillway Warden, Ironwalker), mortar shells and warning rings
+    bosses.js         boss enemy types (Spillway Warden, Ironwalker, LODESTAR Core), mortar shells and warning rings
   net/net.js          co-op session: lobby, snapshots, events, host/client roles
   net/transport.js    PeerJS (online) and BroadcastChannel (same-browser) connections
   ui/hud.js, menu.js  HUD, team panel, minimap, objective marker, menus, co-op lobby

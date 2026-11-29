@@ -8,7 +8,9 @@
 //    warning ring on the ground before impact.
 //  - At 60% and 30% health it calls in reinforcements and fights faster.
 import { THREE } from '../engine/three.js';
-import { box, cyl, rod, geo, mesh } from '../engine/builders.js';
+import { geo } from '../engine/builders.js';
+import { wardenModel, ironwalkerModel, coreModel } from './bossmodels.js';
+import { smoke } from './vfx.js';
 import { G } from './state.js';
 import { los } from './world.js';
 import { eyeOf, isActive } from './players.js';
@@ -22,7 +24,7 @@ const r2 = v => Math.round(v * 100) / 100;
 
 ENEMY_TYPES.warden = {
   name: 'Spillway Warden', boss: true, hp: 2600, color: 0x7b6a4c,
-  hover: 0, bob: .03, eyeY: 3.4, muzzle: [1.6, 2.6, -1.4], centerY: 2.3,
+  hover: 0, bob: .03, gait: 2.6, eyeY: 3.4, muzzle: [1.6, 2.6, -1.4], centerY: 2.3,
   hitParts: [{ y: 2.3, r: 1.75, head: false }, { y: 2.45, r: .55, head: true, z: -1.85 }],
   speed: { patrol: .7, search: .7, close: .7, retreat: .7, strafe: .7 },
   sight: { stand: 60, crouch: 60, crouchStill: 60, fov: -1 },
@@ -35,28 +37,15 @@ ENEMY_TYPES.warden = {
     return head ? .3 : .12;
   },
 
-  build(g, bodyMat) {
-    const plate = new THREE.MeshStandardMaterial({ color: 0x6a7278, metalness: .25, roughness: .5 });
-    const core = new THREE.MeshStandardMaterial({ color: 0xff9a4a, emissive: 0xff6a1a, emissiveIntensity: .3 });
-    box(g, 0, 2.3, 0, 3.1, 2.1, 2.7, bodyMat);                                    // hull
-    box(g, 0, 3.55, .2, 2.2, .5, 1.8, plate);                                     // top deck
-    for (const s of [-1, 1]) {
-      box(g, s * 1.75, 2.3, -.1, .35, 1.9, 2.4, plate);                           // side armour
-      box(g, s * 1.15, .75, .5, .55, 1.5, .6, 'dark'); box(g, s * 1.15, .75, -.9, .55, 1.5, .6, 'dark');   // legs
-      box(g, s * 1.15, .1, -.2, .9, .2, 2.4, 'edge');                             // feet
-      rod(g, [s * 1.6, 2.6, -.2], [s * 1.6, 2.6, -2.1], .17, 'dark', 10);          // arm cannons
-    }
-    for (const s of [-1, 1]) box(g, s * .85, 2.45, -1.36, .9, 1.4, .1, plate);    // vent doors either side of the core
-    mesh(g, geo('sphere', .55, 14, 10), core, 0, 2.45, -1.6);                     // core (weak point)
-    cyl(g, 0, 4.3, .9, .3, .38, 1.2, 'dark', 10).rotation.x = -.5;                // mortar tube
-    box(g, 0, 3.9, -1.0, .9, .2, .2, new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffb24a, emissiveIntensity: 1.2 }));
-    g.userData.core = core;
-    return [];
-  },
+  build(g, bodyMat) { wardenModel(g, bodyMat); return []; },
 
-  pose(e) {
-    const core = e.g.userData.core;
-    if (core) core.emissiveIntensity = e.exposed ? 3 + Math.sin(G.elapsed * 18) : .3;
+  pose(e, dt = .016) {
+    const u = e.g.userData;
+    if (u.core) u.core.emissiveIntensity = e.exposed ? 3 + Math.sin(G.elapsed * 18) : .3;
+    // The prow shutters slide apart while the vents are open, with a burst of steam from the deck.
+    for (const d of u.doors ?? []) d.position.x = THREE.MathUtils.damp(d.position.x, d.userData.side * (e.exposed ? 1.16 : .38), 6, dt);
+    if (e.exposed && !e.wasExposed) for (const x of [-.75, .75]) smoke(e.g.localToWorld(new THREE.Vector3(x, 4.4, 1.0)), 4, .8);
+    e.wasExposed = !!e.exposed;
   },
 
   update(e, dt, from) {
@@ -139,7 +128,7 @@ function kneeDown(e, id) {
 
 ENEMY_TYPES.ironwalker = {
   name: 'Ironwalker', boss: true, hp: 3200, color: 0xd9a23a, weakLabel: 'CORE EXPOSED',
-  hover: 0, bob: .02, eyeY: 6.2, muzzle: [2.2, 5.4, -1.8], centerY: 5.2,
+  hover: 0, bob: .02, gait: 1.6, eyeY: 6.2, muzzle: [2.2, 5.4, -1.8], centerY: 5.2,
   hitParts: [
     { y: 5.4, r: 2.1, head: false },
     { y: 5.0, r: .75, head: true, z: -2.35 },
@@ -168,32 +157,13 @@ ENEMY_TYPES.ironwalker = {
     return amount * .04;                                  // the armour plating
   },
 
-  build(g, bodyMat) {
-    const hazard = new THREE.MeshStandardMaterial({ color: 0x24282a, roughness: .7 });
-    const kneeMat = () => new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a1a, emissiveIntensity: 1.6 });
-    const core = new THREE.MeshStandardMaterial({ color: 0xffd08a, emissive: 0xff9a3a, emissiveIntensity: .3 });
-    g.userData.knees = {};
-    for (const s of [-1, 1]) {
-      rod(g, [s * 1.5, 4.4, .3], [s * 1.7, 2.7, -.3], .38, 'edge', 10);         // thigh
-      rod(g, [s * 1.7, 2.7, -.3], [s * 1.6, .5, .5], .32, 'edge', 10);          // shin
-      box(g, s * 1.6, .25, .2, 1.3, .5, 2.2, 'dark');                           // foot
-      const k = kneeMat(); mesh(g, geo('sphere', .62, 12, 10), k, s * 1.7, 2.7, -.3); g.userData.knees[s < 0 ? 'kneeL' : 'kneeR'] = k;
-    }
-    box(g, 0, 5.4, 0, 4, 2.6, 3.6, bodyMat);
-    for (let i = -1.6; i <= 1.6; i += .8) box(g, i, 4.15, -1.81, .4, .3, .04, hazard);   // hazard stripes
-    box(g, 0, 5.4, -1.83, 2.2, 1.4, .1, 'glass');
-    mesh(g, geo('sphere', .7, 14, 10), core, 0, 5.0, -2.0); g.userData.core = core;
-    box(g, 0, 6.85, .4, 2.6, .3, 2.4, 'edge');
-    rod(g, [0, 6.9, 1.2], [0, 11.5, -3.8], .3, bodyMat, 8);                     // crane boom
-    rod(g, [0, 11.5, -3.8], [0, 8.4, -4.2], .05, 'steel', 5); box(g, 0, 8.2, -4.2, .8, .5, .5, 'dark');   // hook block
-    rod(g, [2.2, 5.4, -.4], [2.2, 5.4, -2.2], .22, 'dark', 10); box(g, 2.2, 5.4, -.2, .7, .7, 1, 'edge');    // rivet gun
-    for (const s of [-1, 1]) box(g, s * 1.2, 6.9, 1.6, .3, .3, .3, new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a1a, emissiveIntensity: 2 }));
-    return [];
-  },
+  build(g, bodyMat) { ironwalkerModel(g, bodyMat); return []; },
 
   pose(e, dt) {
     e.drop = THREE.MathUtils.damp(e.drop ?? 0, e.exposed ? 2.2 : 0, 3, dt ?? .016);
     e.g.position.y -= e.drop;
+    // Kneeling: the shins fold back under the knees as the hull drops.
+    for (const s of e.g.userData.parts?.strides ?? []) s.userData.base = -1.2 * e.drop / 2.2;
     const k = e.g.userData.knees ?? {};
     for (const id of ['kneeL', 'kneeR']) if (k[id]) k[id].emissiveIntensity = (e.knees?.[id] ?? 1) > 0 ? 1.2 + Math.sin(G.elapsed * 5) * .5 : 0;
     if (e.g.userData.core) e.g.userData.core.emissiveIntensity = e.exposed ? 3 + Math.sin(G.elapsed * 14) : .3;
@@ -307,28 +277,7 @@ ENEMY_TYPES.core = {
     return 0;                                               // the shield
   },
 
-  build(g, bodyMat) {
-    const coreMat = new THREE.MeshStandardMaterial({ color: 0xbfe8ff, emissive: 0x3fa8ff, emissiveIntensity: 1.2 });
-    const shield = new THREE.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide });
-    cyl(g, 0, 1, 0, 3.6, 4, 2, bodyMat, 24);                                      // plinth
-    mesh(g, geo('sphere', 2.2, 24, 18), coreMat, 0, 6, 0);
-    const rings = [];
-    for (let i = 0; i < 3; i++) { const r = mesh(g, geo('torus', 3 + i * .45, .09, 8, 40), new THREE.MeshStandardMaterial({ color: 0x9fe0ff, emissive: 0x3fa8ff, emissiveIntensity: 1.4 }), 0, 6, 0); rings.push(r); }
-    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; rod(g, [Math.cos(a) * 3.4, 2, Math.sin(a) * 3.4], [Math.cos(a) * 1.4, 4.6, Math.sin(a) * 1.4], .14, 'dark', 6); }
-    const bubble = mesh(g, geo('sphere', 3.9, 24, 16), shield, 0, 6, 0);
-    const caps = {};
-    for (const [id, [x, z]] of Object.entries(CAPS)) {
-      cyl(g, x, 1.4, z, .5, .7, 2.8, 'edge', 10);
-      const m = new THREE.MeshStandardMaterial({ color: 0x9fe0ff, emissive: 0x5fc4ff, emissiveIntensity: 2 });
-      mesh(g, geo('sphere', .8, 14, 10), m, x, 3.2, z); caps[id] = m;
-      rod(g, [x, 3.6, z], [x * .3, 5.6, z * .3], .06, 'steel', 5);                 // feed lines to the core
-    }
-    const beamMat = new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: .8, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(.25, .25, BEAM.len), beamMat); beam.geometry.translate(0, 0, -BEAM.len / 2 - 2.5);
-    const pivot = new THREE.Group(); pivot.position.y = BEAM.y; pivot.add(beam); g.add(pivot);
-    Object.assign(g.userData, { coreMat, rings, bubble, caps, beam, beamMat, pivot });
-    return [];
-  },
+  build(g, bodyMat) { coreModel(g, bodyMat, { caps: CAPS, beam: BEAM }); return []; },
 
   pose(e) {
     const u = e.g.userData, t = G.elapsed;

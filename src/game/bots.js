@@ -282,7 +282,7 @@ export function addEnemy(def, alertAt = null) {
     for (const o of [...m.children]) g.add(o);
     Object.assign(g.userData, m.userData); rotors = m.userData.parts.rotors;
   } else {
-    bodyMat = new THREE.MeshStandardMaterial({ color: T.color, metalness: .55, roughness: .5 });
+    bodyMat = bodyMaterial(T.color, wear);         // bosses build straight into the group (bossmodels.js)
     rotors = T.build(g, bodyMat);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });

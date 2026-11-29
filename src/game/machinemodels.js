@@ -1,4 +1,4 @@
-// Models for the regular machines (bosses keep their own builders in bosses.js).
+// Models for the regular machines (the bosses are in bossmodels.js and share the materials here).
 // Each type's model is built once as a template, merged to a few draw calls, then cloned per
 // machine; the clone gets its own body material (hit flash and stun flicker) and its own copies of
 // any material it animates. Shapes follow each type's hit spheres in bots.js, so what you see is
@@ -9,14 +9,14 @@
 // shells with blue light.
 //
 // Tagged parts (userData.role): 'rotor' spins, 'head' scans while patrolling, 'leg' walks
-// (userData.side, .phase), 'wheel' rolls, 'beacon' and 'beam' are driven by the type's pose().
+// (userData.side, .phase), 'stride' swings fore and aft (and 'foot' stays level), 'wheel' rolls, 'beacon' and 'beam' are driven by the type's pose().
 import { THREE } from '../engine/three.js';
 import { pbr, lit, side, rbox, turn, pin, post, seg, tube, decal, merge, rr } from '../engine/forge.js';
 import { smoke, sparks } from './vfx.js';
 import { G } from './state.js';
 
 const W = { view: false };
-const M = {
+export const M = {
   frame: pbr({ color: 0x343b40, metal: .8, rough: .42, wear: 4, ...W }),
   joint: pbr({ color: 0x1f2326, metal: .6, rough: .5, wear: 5, ...W }),
   steel: pbr({ color: 0x8e979c, metal: 1, rough: .3, wear: 6, ...W }),
@@ -29,15 +29,15 @@ const M = {
   lens: pbr({ color: 0x0c1a24, metal: .7, rough: .05, wear: 0, ...W }),
   hole: new THREE.MeshBasicMaterial({ color: 0x060707 }),
 };
-const L = {
+export const L = {
   amber: lit(0xffa040, 1.3), red: lit(0xff3a2a, 1.6), blue: lit(0x7fd0ff, 1.5), green: lit(0x6dffa0, 1.4), orange: lit(0xff8a3a, 1.4),
 };
 
 // ------------------------------------------------------------------ shared parts
 
-const tag = (o, role, extra = {}) => { o.userData = { role, ...extra }; return o; };
+export const tag = (o, role, extra = {}) => { o.userData = { role, ...extra }; return o; };
 /** A glowing bar (sensor eye) facing -z. */
-function eye(g, x, y, z, w, h, m) { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); o.rotation.y = Math.PI; g.add(o); return o; }
+export function eye(g, x, y, z, w, h, m) { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); o.rotation.y = Math.PI; g.add(o); return o; }
 /** A ducted rotor: a static duct ring plus a spinning blade hub (tagged 'rotor'). */
 function rotor(g, x, y, z, r, duct = M.frame) {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * .1, 8, 28), duct); ring.rotation.x = Math.PI / 2; ring.position.set(x, y, z); g.add(ring);
@@ -47,7 +47,7 @@ function rotor(g, x, y, z, r, duct = M.frame) {
   return hub;
 }
 /** A stack of insulator discs (grid hardware) standing from (x, y, z). */
-function insulator(g, x, y, z, h = .3, r = .07) {
+export function insulator(g, x, y, z, h = .3, r = .07) {
   post(g, x, y + h / 2, z, r * .45, h, M.ceramic, 10);
   for (let i = 0; i < 4; i++) post(g, x, y + .04 + i * (h - .06) / 3, z, r, .018, M.ceramic, 14);
 }
@@ -61,7 +61,7 @@ function track(g, x, z0, z1, h, w, wheels) {
   }
 }
 /** Gun barrel along -z with a slotted brake. */
-function barrel(g, x, y, z0, z1, r, m = M.joint) {
+export function barrel(g, x, y, z0, z1, r, m = M.joint) {
   turn(g, [[0, z0], [r, z0], [r, z1 + r * 3], [r * 1.35, z1 + r * 3], [r * 1.35, z1], [0, z1]], m, { x, y, n: 14 });
   const bore = new THREE.Mesh(new THREE.CircleGeometry(r * .6, 12), M.hole); bore.position.set(x, y, z1 - .002); bore.rotation.y = Math.PI; g.add(bore);
 }
@@ -283,12 +283,20 @@ export function machineModel(type, body) {
     tpl.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
     templates.set(type, tpl);
   }
-  const g = tpl.clone(true), parts = { rotors: [], legs: [], wheels: [], head: null };
+  const g = tpl.clone(true);
   g.traverse(o => {
     if (o.material === TEMPLATE_BODY) o.material = body;
     if (o.userData.unique) o.material = o.material.clone();
+  });
+  return collectParts(g);
+}
+/** Finds a model's tagged parts and stores them in g.userData.parts (and .beacon, .beam). */
+export function collectParts(g) {
+  const parts = { rotors: [], legs: [], wheels: [], strides: [], feet: [], head: null };
+  g.traverse(o => {
     const r = o.userData.role;
     if (r === 'rotor') parts.rotors.push(o); else if (r === 'leg') parts.legs.push(o); else if (r === 'wheel') parts.wheels.push(o);
+    else if (r === 'stride') parts.strides.push(o); else if (r === 'foot') parts.feet.push(o);
     else if (r === 'head') parts.head = o; else if (r === 'beacon') g.userData.beacon = o.material; else if (r === 'beam') g.userData.beam = o;
   });
   g.userData.parts = parts;
@@ -306,11 +314,15 @@ const tmp = new THREE.Vector3();
 export function animateMachine(e, dt) {
   const parts = e.g.userData.parts; if (!parts) return;
   const last = e.lastPose ??= e.pos.clone(), speed = dt > 0 ? Math.min(8, tmp.copy(e.pos).sub(last).setY(0).length() / dt) : 0; last.copy(e.pos);
-  e.gait = (e.gait ?? 0) + speed * dt * 4.5;
+  e.gait = (e.gait ?? 0) + speed * dt * (e.type.gait ?? 4.5);
   for (const leg of parts.legs) {
     const k = Math.min(1, speed / 2), a = e.gait + leg.userData.phase;
     leg.rotation.y = Math.sin(a) * .35 * k * leg.userData.side; leg.rotation.z = Math.max(0, Math.cos(a)) * .25 * k * leg.userData.side;
   }
+  // Big walkers: legs swing fore and aft about the hip (or knee) around a base angle set by the
+  // type's pose(), with the feet kept level.
+  for (const s of parts.strides) s.rotation.x = (s.userData.base ?? 0) + Math.sin(e.gait + s.userData.phase) * (s.userData.amp ?? .2) * Math.min(1, speed / .6);
+  for (const f of parts.feet) f.rotation.x = -f.parent.rotation.x;
   for (const w of parts.wheels) w.rotation.x -= speed * dt / .3;
   if (parts.head) parts.head.rotation.y = e.state === 'patrol' ? Math.sin(G.elapsed * .9 + e.id) * .6 : THREE.MathUtils.damp(parts.head.rotation.y, 0, 8, dt);
   // Badly damaged: trailing smoke and the odd spark.
