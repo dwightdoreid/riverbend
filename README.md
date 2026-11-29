@@ -24,6 +24,7 @@ python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
 python3 tools/coop_test.py                   # 36 co-op checks: host + client windows
 python3 tools/smoke_test.py --screenshot shot.png
+python3 tools/par_times.py                   # measure every mission with an autopilot and suggest par times (~15 min)
 ```
 
 The test opens `index.html?autotest=1`, which loads `tools/autotest.js`. That script plays both missions through the real input paths and menu buttons:
@@ -235,6 +236,17 @@ off the ground, fireballs with debris, smoke and scorch marks, charred machine w
 smoke and sink away (also on co-op clients), camera shake, a muzzle-flash light (created once at
 startup so the light count never changes) and ejected casings. Counts scale with the Graphics
 setting (Low: about 40%, no casings). `&only=p4c` runs these checks alone.
+
+### Par times (phase 4e)
+The Swift medal's par times (`PAR` in `src/game/medals.js`) are measured, not guessed.
+`tools/par_times.py` loads `index.html?partimes=mNN`, and `tools/partimes.js` plays the mission
+through the real game. It walks (no sprinting) along its own 0.5 m pathfinding grid to each
+objective, holds E on objective interactions, and waits out timers, holds and escorts. It solves the
+mission 8 breakers in a fixed order. Fights aren't simulated: machines that come for it, block an
+escort, or that an objective needs dead are removed and logged. Par = (walking time + fight
+allowance) × 1.5, rounded up to 15 s. A kill outside a timed phase adds 3 s + hp/70 s, a boss
+hp/35 + 20 s, and a shootable target hp/70 + 5 s. Mission 15's walking time is doubled for
+crouching. Rerun it after changing a mission's layout or script, and copy the suggested values in.
 
 ### Performance (phase 4d)
 `src/game/graphics.js`: the Graphics setting is saved in the browser and defaults to **Auto**.

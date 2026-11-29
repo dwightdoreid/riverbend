@@ -1186,7 +1186,7 @@ async function phase4a() {
 
   // Medal rules.
   const set = (st, t, d) => { Object.assign(G.local.stats, st); G.elapsed = t; G.difficulty = d; };
-  set({ shots: 40, hits: 24, damage: 60 }, 200, 'lineman');
+  set({ shots: 40, hits: 24, damage: 60 }, 60, 'lineman');
   check('all four medals', M.earnedMedals().join() === 'swift,marksman,untouched,hardened', M.earnedMedals().join());
   set({ shots: 10, hits: 10, damage: 150 }, 900, 'operator');
   check('slow, too few shots, hurt: no medals', M.earnedMedals().length === 0, M.earnedMedals().join());
@@ -1194,7 +1194,7 @@ async function phase4a() {
 
   // A real win shows the medal row on the scorecard and pips on the mission list.
   D.setDifficulty('operator'); flow.selectMission(0); await frames(3); await click('startBtn'); await frames(3);
-  Object.assign(G.local.stats, { shots: 30, hits: 20, damage: 0 }); G.elapsed = 100;
+  Object.assign(G.local.stats, { shots: 30, hits: 20, damage: 0 }); G.elapsed = 60;
   const before = P.medalsFor('m01').filter(x => ['swift', 'marksman', 'untouched'].includes(x)).length;   // a full run already won m01
   flow.finish(true); await frames(3);
   const card = document.getElementById('scorecard');

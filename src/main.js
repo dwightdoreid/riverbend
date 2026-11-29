@@ -132,6 +132,7 @@ window.gameReady = true;
 requestAnimationFrame(tick);
 
 if (new URLSearchParams(location.search).has('autotest')) import('../tools/autotest.js');
+if (new URLSearchParams(location.search).has('partimes')) import('../tools/partimes.js');   // dev: tools/par_times.py
 
 // Debug/test hook (used by tools/smoke_test.py).
 window.riverbendGame = {

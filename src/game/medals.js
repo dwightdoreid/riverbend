@@ -3,7 +3,10 @@
 //   Marksman   hit accuracy of 50% or better (at least 20 shots fired)
 //   Untouched  take less than 100 damage over the mission
 //   Hardened   complete it on Lineman difficulty
-// Par times are estimates for a first-time-careful player; balancing (phase 4e) tunes them.
+// Par times (phase 4e) come from tools/par_times.py: an autopilot plays each mission at walking
+// pace on the best route (all scripted waits, timers and escorts included), plus a fight allowance
+// for every machine it had to deal with outside timed phases, times 1.5, rounded up to 15 s.
+// So Swift takes a clean, purposeful run: usually a replay, once you know the route.
 import { G } from './state.js';
 
 export const MEDALS = [
@@ -13,8 +16,8 @@ export const MEDALS = [
   { id: 'hardened', label: 'Hardened', hint: () => 'Win on Lineman' },
 ];
 export const PAR = {
-  m01: 300, m02: 420, m03: 480, m04: 480, m05: 540, m06: 480, m07: 420, m08: 480, m09: 540, m10: 600,
-  m11: 480, m12: 540, m13: 480, m14: 480, m15: 420, m16: 540, m17: 480, m18: 240, m19: 420, m20: 480,
+  m01: 90, m02: 210, m03: 255, m04: 405, m05: 375, m06: 210, m07: 270, m08: 210, m09: 240, m10: 270,
+  m11: 225, m12: 210, m13: 195, m14: 225, m15: 150, m16: 270, m17: 195, m18: 165, m19: 285, m20: 255,
 };
 export const parFor = m => m.par ?? PAR[m.id] ?? 480;
 
