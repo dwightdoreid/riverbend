@@ -1,7 +1,7 @@
 // Entry point: wires modules together and runs the frame loop.
 import { setupVfx, updateVfx } from './game/vfx.js';
 import { $ } from './engine/dom.js';
-import { renderer, camera, canvas, setQuality, resize, renderFrame, flashlight, FLASHLIGHT_INTENSITY } from './engine/render.js';
+import { renderer, camera, canvas, resize, renderFrame, flashlight, FLASHLIGHT_INTENSITY } from './engine/render.js';
 import { setVolume, setMusicVolume, volumes, sound } from './engine/audio.js';
 import { G } from './game/state.js';
 import { createPlayer, updatePlayer } from './game/players.js';
@@ -25,6 +25,7 @@ import { updateHeat } from './game/heat.js';
 import { updateSoundtrack } from './game/soundtrack.js';
 import { isClient, netTick, interpolate, updateRemotePlayers } from './net/net.js';
 import { setupInput, sampleInput, settings } from './input.js';
+import { setupGraphics, updateGraphics } from './game/graphics.js';
 
 fetch('vendor/LICENSE-three.txt').then(r => r.text()).then(t => { $('license').textContent = t; }).catch(() => {});
 
@@ -42,8 +43,7 @@ $('volume').value = volumes().master; $('musicVolume').value = volumes().music;
 $('volume').oninput = e => setVolume(+e.target.value);
 $('musicVolume').oninput = e => setMusicVolume(+e.target.value);
 document.addEventListener('click', e => { if (e.target.closest?.('#screen button')) sound('click'); });   // menu feedback
-$('quality').onchange = e => { G.quality = e.target.value; setQuality(e.target.value); };
-G.quality = 'medium'; setQuality('medium');
+setupGraphics();
 setupVfx();
 setupInput();
 setupCoopPanel();
@@ -101,7 +101,8 @@ function clientStep(dt) {
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
-  const dt = Math.min((now - last) / 1000, .05); last = now;
+  const raw = (now - last) / 1000, dt = Math.min(raw, .05); last = now;
+  updateGraphics(raw);
   updateSoundtrack(dt);   // music and ambience follow every state (menus, play, scorecard)
   updateVfx(dt);
   if (G.status === 'playing') {

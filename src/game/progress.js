@@ -3,6 +3,12 @@
 // and the game works without it.
 const KEY = 'riverbend.progress.v1';
 
+// DEV: every mission is selectable for playtesting. Set to false to restore normal unlocking.
+// It only changes what the mission list shows; saved progress is untouched. The autotest ignores it
+// so it still checks the real unlock flow.
+const DEV_UNLOCK_ALL = false;
+const AUTOTEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('autotest');
+
 function load() {
   try { return { unlocked: 1, best: {}, medals: {}, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; }
   catch { return { unlocked: 1, best: {}, medals: {} }; }
@@ -11,7 +17,7 @@ let progress = load();
 
 function save() { try { localStorage.setItem(KEY, JSON.stringify(progress)); } catch { /* not persisted */ } }
 
-export const unlockedCount = () => progress.unlocked;
+export const unlockedCount = () => DEV_UNLOCK_ALL && !AUTOTEST ? Infinity : progress.unlocked;
 export const bestTime = id => progress.best[id]?.time ?? null;
 
 export const medalsFor = id => progress.medals?.[id] ?? [];

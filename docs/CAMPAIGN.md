@@ -161,4 +161,5 @@ There are 13 environments, and some are reused with different lighting or layout
    - Done: 4a, difficulty (Recruit / Operator / Lineman) and medals (Swift, Marksman, Untouched, Hardened).
    - Done: 4b, music and audio: adaptive procedural soundtrack, ambience beds, positional effects, footsteps.
    - Done: 4c, effects: tracers, sparks, dust, explosions with debris and scorch, machine wrecks, camera shake, muzzle light, casings.
-   - Next: 4d mobile performance; 4e balancing (including par times).
+   - Done: 4d, performance: Auto graphics with a frame-rate safety net (resolution, then preset), saved setting, `?fps=1` readout.
+   - Next: 4e balancing (including par times).

@@ -1242,6 +1242,45 @@ async function phase4c() {
   q.value = 'low'; q.dispatchEvent(new Event('change'));   // back to the runner's setting
 }
 
+async function phase4d() {
+  const Gr = await import('../src/game/graphics.js'), flow = await import('../src/game/flow.js'), R = await import('../src/engine/render.js');
+  const q = document.getElementById('quality'), st = Gr.graphicsState, toast = () => document.getElementById('toast').textContent;
+  // Feeds synthetic frames straight to the safety net (synchronously, so real frames don't interleave).
+  const feed = (dt, secs) => { for (let t = 0; t < secs; t += dt) Gr.updateGraphics(dt); };
+  flow.selectMission(0); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  q.value = 'auto'; q.dispatchEvent(new Event('change'));
+  let saved = null; try { saved = localStorage.getItem('riverbend.quality'); } catch { /* ignore */ }
+  check('graphics: Auto option, saved when chosen', q.value === 'auto' && st().mode === 'auto' && saved === 'auto', st().mode + ' saved=' + saved);
+  check('graphics: Auto picks Low on a software renderer', Gr.detectPreset() === 'low' && st().preset === 'low', Gr.detectPreset());
+
+  Gr.startAuto('medium'); document.getElementById('toast').textContent = '';
+  const pr0 = R.renderer.getPixelRatio();
+  feed(1 / 60, 6);
+  check('graphics: a steady 60 fps changes nothing', st().preset === 'medium' && st().scale === 1, JSON.stringify(st()));
+  feed(1 / 30, 3.2);
+  check('graphics: slow frames lower the resolution first', st().preset === 'medium' && st().scale === .85 && R.renderer.getPixelRatio() < pr0, JSON.stringify(st()) + ' pr ' + pr0 + '->' + R.renderer.getPixelRatio());
+  check('graphics: the player is told once', /lowered/i.test(toast()), toast());
+  feed(1 / 30, 3.2); feed(1 / 30, 3.2);
+  check('graphics: still slow -> drops to the Low preset', st().preset === 'low' && G.quality === 'low' && document.getElementById('qualityNote').textContent.startsWith('Low'), JSON.stringify(st()) + ' note=' + document.getElementById('qualityNote').textContent);
+  for (let i = 0; i < 6; i++) feed(1 / 20, 3.2);
+  check('graphics: never below the floor', st().preset === 'low' && st().scale === .6, JSON.stringify(st()));
+  for (let i = 0; i < 12; i++) feed(1 / 60, 3.2);
+  check('graphics: fast frames restore resolution, not the preset', st().preset === 'low' && st().scale === 1, JSON.stringify(st()));
+  const r0 = st().rung;
+  for (let i = 0; i < 6; i++) { Gr.updateGraphics(.5); feed(1 / 60, .3); }
+  Gr.startAuto('medium'); feed(1 / 60, 3.5);
+  for (let i = 0; i < 4; i++) { Gr.updateGraphics(.6); feed(1 / 60, .2); }
+  check('graphics: single hitches are ignored', st().rung === 2, JSON.stringify(st()) + ' r0=' + r0);
+  flow.pause(); await frames(2);
+  feed(1 / 20, 8);
+  check('graphics: nothing changes while paused', st().rung === 2, JSON.stringify(st()));
+  flow.resume(); await frames(2);
+  q.value = 'medium'; q.dispatchEvent(new Event('change'));
+  feed(1 / 60, 3.5); feed(1 / 20, 10);
+  check('graphics: a preset picked by hand is left alone', st().mode === 'medium' && st().preset === 'medium' && st().scale === 1, JSON.stringify(st()));
+  q.value = 'low'; q.dispatchEvent(new Event('change'));   // back to the runner's setting
+}
+
 async function run() {
   G.simSteps = 6;
   try { localStorage.removeItem('riverbend.progress.v1'); } catch { /* ignore */ }
@@ -1249,7 +1288,7 @@ async function run() {
   document.getElementById('quality').dispatchEvent(new Event('change'));
   if (ONLY === 'spawns') { await spawnSafety(); }
   else if (ONLY) {
-    const fns = { m03: mission03, m04: mission04, m05: mission05, m06: mission06, m07: mission07, m08: mission08, m09: mission09, m10: mission10, m11: mission11, m12: mission12, m13: mission13, m14: mission14, m15: mission15, m16: mission16, m17: mission17, m18: mission18, m19: mission19, m20: mission20, p4a: phase4a, p4b: phase4b, p4c: phase4c };
+    const fns = { m03: mission03, m04: mission04, m05: mission05, m06: mission06, m07: mission07, m08: mission08, m09: mission09, m10: mission10, m11: mission11, m12: mission12, m13: mission13, m14: mission14, m15: mission15, m16: mission16, m17: mission17, m18: mission18, m19: mission19, m20: mission20, p4a: phase4a, p4b: phase4b, p4c: phase4c, p4d: phase4d };
     await fns[ONLY]();
   }
   if (ONLY) {
@@ -1283,6 +1322,7 @@ async function run() {
   await phase4a();
   await phase4b();
   await phase4c();
+  await phase4d();
 
   // Leave the game running for the CDP real-mouse check in smoke_test.py.
   if (S().status !== 'playing') await click(document.getElementById('replayBtn') ? 'replayBtn' : 'restartBtn');

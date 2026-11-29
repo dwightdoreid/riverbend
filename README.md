@@ -19,7 +19,7 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 371 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 382 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
 python3 tools/coop_test.py                   # 36 co-op checks: host + client windows
@@ -58,6 +58,7 @@ src/
     flow.js           mission select, deploy, pause, checkpoint retry, win, lose
     progress.js       unlocked missions and best times (saved in the browser)
     fx.js             routes sounds and toasts to the player they concern
+    graphics.js       Graphics setting (Auto / Low / Medium / High) and the frame-rate safety net
     viewmodel.js      first-person camera and held weapon
     gunmodels.js      weapon models with gloved hands (and hands-free copies for teammates)
     machinemodels.js  machine models (templates cloned per machine), walking legs, wheels, damage smoke
@@ -223,3 +224,14 @@ off the ground, fireballs with debris, smoke and scorch marks, charred machine w
 smoke and sink away (also on co-op clients), camera shake, a muzzle-flash light (created once at
 startup so the light count never changes) and ejected casings. Counts scale with the Graphics
 setting (Low: about 40%, no casings). `&only=p4c` runs these checks alone.
+
+### Performance (phase 4d)
+`src/game/graphics.js`: the Graphics setting is saved in the browser and defaults to **Auto**.
+Auto starts on Medium, or Low on weak or software-rendered devices. While playing, it averages
+frame time every 2 s. Under about 45 fps it steps down a ladder: Medium at 100%, 85% and 70%
+render resolution, then Low (no shadows or reflection maps) at 100%, 85%, 70% and 60%. Above about
+57 fps for 6 s it raises resolution again, but never the preset, because a preset change
+recompiles shaders. The first 3 s after deploying, single long frames and paused time are
+ignored. Picking Low, Medium or High by hand turns the safety net off. Add `?fps=1` to the URL for
+a frame-rate readout (fps, frame time, preset, resolution, draw calls). `&only=p4d` runs these
+checks alone.

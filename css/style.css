@@ -130,3 +130,6 @@ body.emp #static{display:block;animation:staticFlicker .18s steps(2) infinite}
 .scorecard .medal b{font-size:12px;color:inherit}.scorecard .medal.got b{color:var(--amber)}
 .scorecard .difficulty-note{border:0;padding:0}
 .actions{flex-wrap:wrap}.actions button{white-space:nowrap}
+#qualityNote{color:var(--amber);font-size:10px;min-width:0}
+@media(max-width:700px) and (pointer:coarse) and (orientation:portrait){#radio{bottom:290px}#messages{bottom:380px}}
+@media(max-height:520px) and (pointer:coarse){#radio{left:135px;right:auto;bottom:110px;max-width:min(300px,calc(50% - 150px));font-size:10px;line-height:1.4;padding:7px 11px}}

@@ -92,11 +92,17 @@ export function applyEnvironment(env) {
   sun.shadow.camera.updateProjectionMatrix();
 }
 
+// Pixel-ratio cap per preset, times a resolution scale (0.6..1) that the frame-rate safety net in
+// src/game/graphics.js lowers when frames run slow.
+const PIXEL_CAP = { low: 1, medium: coarse ? 1.15 : 1.35, high: 1.75 };
+let preset = 'medium', resScale = 1;
+const applyPixelRatio = () => renderer.setPixelRatio(Math.min(devicePixelRatio, PIXEL_CAP[preset]) * resScale);
+export function setRenderScale(f) { if (f === resScale) return; resScale = f; applyPixelRatio(); }
+
 export function setQuality(v) {
   // Low quality skips the reflection maps (the hemisphere light takes back their share).
   const want = v !== 'low'; if (want !== ibl) { ibl = want; if (lastEnv) applyEnvironment(lastEnv); }
-  const scale = { low: 1, medium: coarse ? 1.15 : 1.35, high: 1.75 }[v];
-  renderer.setPixelRatio(Math.min(devicePixelRatio, scale));
+  preset = v; applyPixelRatio();
   renderer.shadowMap.enabled = v !== 'low';
   sun.shadow.mapSize.set(v === 'high' ? 2048 : 1024, v === 'high' ? 2048 : 1024);
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -109,7 +115,8 @@ export function resize() {
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
 }
 
+renderer.info.autoReset = false;   // renderer.info then totals the whole frame (shadows, world, weapon)
 export function renderFrame(withWeapon) {
-  renderer.clear(); renderer.render(scene, camera);
+  renderer.info.reset(); renderer.clear(); renderer.render(scene, camera);
   if (withWeapon) { renderer.clearDepth(); renderer.render(weaponScene, viewCamera); }
 }
