@@ -1,72 +1,33 @@
 // First-person camera and held-weapon model for the local player.
 import { shakeOffset, ejectCasing } from './vfx.js';
 import { THREE } from '../engine/three.js';
-import { box, cyl, rod, mesh, geo, glow } from '../engine/builders.js';
-import { camera, viewCamera, weaponScene } from '../engine/render.js';
+import { mesh, geo } from '../engine/builders.js';
+import { camera, viewCamera, weaponScene, view, setViewLight } from '../engine/render.js';
+import { forged } from '../engine/forge.js';
+import { buildGuns } from './gunmodels.js';
 import { reduced } from '../engine/dom.js';
 import { WEAPONS } from './weapons.js';
 
 const gunRig = new THREE.Group(); weaponScene.add(gunRig);
-const gunModels = {};
-
-function gunModel(type) {
-  const g = new THREE.Group(); gunModels[type] = g; gunRig.add(g);
-  if (type === 'rifle') {
-    box(g, 0, 0, 0, .13, .16, .34, 'dark'); box(g, 0, .035, -.27, .115, .13, .32, 'edge');
-    for (let z = -.4; z < -.12; z += .055) box(g, 0, .108, z, .14, .018, .023, 'dark');
-    rod(g, [0, .035, -.43], [0, .035, -.74], .022, 'dark', 9); cyl(g, 0, .11, -.51, .015, .015, .09, 'steel', 7);
-    box(g, 0, -.055, .3, .12, .18, .27, 'edge'); box(g, 0, .02, .21, .07, .065, .18, 'dark');
-    box(g, 0, -.18, .09, .08, .24, .1, 'edge').rotation.x = -.3;
-    box(g, 0, -.23, -.06, .09, .3, .16, 'dark').rotation.x = -.13;
-    box(g, 0, .14, .05, .08, .06, .09, 'edge'); mesh(g, geo('torus', .048, .008, 5, 14), 'dark', 0, .19, -.02);
-    box(g, 0, .19, -.019, .006, .006, .005, glow); box(g, -.1, -.09, -.2, .08, .1, .21, 'green'); box(g, .09, -.17, .1, .08, .12, .16, 'green');
-  } else if (type === 'pistol' || type === 'spistol') {
-    if (type === 'spistol') rod(g, [0, .017, -.13], [0, .017, -.36], .032, 'dark', 10);   // suppressor
-    box(g, 0, .02, -.01, .105, .11, .27, 'edge'); box(g, 0, -.035, .02, .09, .06, .24, 'dark');
-    box(g, 0, -.15, .09, .09, .22, .11, 'dark').rotation.x = -.24;
-    rod(g, [0, .017, -.13], [0, .017, -.2], .019, 'dark', 8); box(g, 0, .09, -.115, .017, .03, .023, 'steel');
-    box(g, 0, .09, .08, .06, .025, .03, 'dark'); box(g, .067, -.15, .12, .065, .12, .14, 'green');
-  } else if (type === 'arc') {
-    const coil = new THREE.MeshStandardMaterial({ color: 0x9fe0ff, emissive: 0x3fa8ff, emissiveIntensity: 1.4 });
-    box(g, 0, 0, 0, .13, .17, .4, 'edge'); box(g, 0, -.04, .3, .11, .16, .24, 'dark');
-    for (let z = -.2; z >= -.5; z -= .08) cyl(g, 0, .03, z, .055, .055, .035, coil, 10).rotation.x = Math.PI / 2;   // coils
-    rod(g, [0, .03, -.15], [0, .03, -.6], .025, 'dark', 8);
-    box(g, 0, .13, -.05, .05, .07, .2, coil);
-    box(g, 0, -.17, .08, .08, .22, .1, 'edge').rotation.x = -.3;
-  } else if (type === 'launcher') {
-    cyl(g, 0, .02, -.2, .05, .05, .58, 'green', 12).rotation.x = Math.PI / 2;           // barrel tube
-    cyl(g, 0, .02, -.5, .058, .058, .05, 'dark', 12).rotation.x = Math.PI / 2;
-    cyl(g, 0, -.01, .1, .075, .075, .15, 'dark', 8).rotation.x = Math.PI / 2;             // cylinder
-    box(g, 0, -.05, .3, .1, .15, .26, 'edge'); box(g, 0, -.17, .12, .08, .2, .1, 'edge').rotation.x = -.3;
-    box(g, 0, -.1, -.3, .06, .16, .08, 'dark').rotation.x = .3;                           // foregrip
-    box(g, 0, .13, -.12, .03, .08, .02, 'steel'); box(g, 0, .12, .05, .05, .05, .02, glow);   // leaf sight
-  } else if (type === 'dmr') {
-    box(g, 0, 0, .02, .11, .15, .42, 'dark');                                   // receiver
-    rod(g, [0, .03, -.2], [0, .03, -.86], .02, 'dark', 10);                     // long barrel
-    box(g, 0, .02, -.36, .1, .1, .3, 'edge');                                   // handguard
-    cyl(g, 0, .14, -.05, .04, .04, .32, 'dark', 12).rotation.x = Math.PI / 2;   // scope
-    cyl(g, 0, .14, -.22, .046, .046, .02, 'edge', 12).rotation.x = Math.PI / 2;
-    box(g, 0, .14, .115, .055, .055, .01, new THREE.MeshStandardMaterial({ color: 0x9fd6ff, emissive: 0x2f6fa0, emissiveIntensity: .8 }));
-    box(g, 0, -.2, -.02, .08, .26, .12, 'dark').rotation.x = -.1;               // magazine
-    box(g, 0, -.05, .32, .11, .17, .3, 'edge'); box(g, 0, -.17, .13, .08, .2, .1, 'edge').rotation.x = -.3;
-  } else if (type === 'shotgun') {
-    box(g, 0, 0, .02, .12, .14, .36, 'dark');                                   // receiver
-    rod(g, [0, .03, -.15], [0, .03, -.72], .026, 'steel', 10);                  // barrel
-    rod(g, [0, -.035, -.15], [0, -.035, -.62], .022, 'dark', 10);               // magazine tube
-    box(g, 0, -.035, -.36, .1, .085, .2, 'orange');                             // pump
-    box(g, 0, -.06, .3, .11, .17, .28, 'edge');                                 // stock
-    box(g, 0, -.17, .12, .08, .2, .1, 'edge').rotation.x = -.3;                 // grip
-    box(g, 0, .095, -.68, .02, .03, .02, glow);                                 // bead sight
-  } else {
-    cyl(g, 0, -.07, 0, .06, .075, .17, 'green', 10); box(g, 0, .035, 0, .1, .03, .05, 'edge'); box(g, .07, -.11, .03, .07, .12, .12, 'green');
-  }
-  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
-}
-['rifle', 'pistol', 'spistol', 'shotgun', 'dmr', 'arc', 'launcher', 'grenade'].forEach(gunModel);
-
+const gunModels = buildGuns(gunRig);
 const flashMat = new THREE.MeshBasicMaterial({ color: 0xffdca1, transparent: true, opacity: .9, depthTest: false });
-const muzzle = mesh(gunRig, geo('cone', .075, .23, 5), flashMat, 0, .03, -.79);
-muzzle.rotation.x = -Math.PI / 2; muzzle.visible = false;
+const muzzle = new THREE.Group(); gunRig.add(muzzle); muzzle.visible = false;
+mesh(muzzle, geo('cone', .05, .2, 6), flashMat, 0, 0, -.1).rotation.x = -Math.PI / 2;
+{ // a soft four-point star, seen from the side and from behind
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,250,225,1)'); gr.addColorStop(.25, 'rgba(255,196,110,.85)'); gr.addColorStop(1, 'rgba(255,140,40,0)');
+  x.fillStyle = gr; x.beginPath();
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, r = i % 2 ? 16 : 64; x.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+  x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(.17, .17), m); muzzle.add(back);
+  for (const r of [0, Math.PI / 2]) {           // two crossed planes along the barrel
+    const holder = new THREE.Group(), p = new THREE.Mesh(new THREE.PlaneGeometry(.1, .26), m);
+    p.rotation.x = Math.PI / 2; p.position.z = -.1; holder.rotation.z = r; holder.add(p); muzzle.add(holder);
+  }
+}
+let viewLight = -1;
 
 export function updateCamera(p) {
   camera.position.set(p.pos.x, p.eye + (reduced ? 0 : Math.sin(p.bob) * .016 * p.moving), p.pos.z);
@@ -82,20 +43,29 @@ export function updateViewModel(p) {
   document.getElementById('scope').classList.toggle('on', scoped);
   for (const [k, g] of Object.entries(gunModels)) g.visible = armed && !scoped && k === p.weapon;
   const portrait = innerHeight > innerWidth, scale = portrait ? .8 : 1, pistol = p.weapon === 'pistol' || p.weapon === 'spistol';
+  const model = gunModels[p.weapon], ud = model?.userData ?? {};
   gunRig.scale.setScalar(scale);
-  const x = THREE.MathUtils.lerp((pistol ? .24 : .29) * (portrait ? .62 : 1), 0, p.aimBlend);
-  const y = THREE.MathUtils.lerp(-.25 * scale, (pistol ? -.09 : p.weapon === 'dmr' ? -.14 : -.185) * scale, p.aimBlend);
+  const hip = ud.hip ?? [.27, -.2];
+  const x = THREE.MathUtils.lerp(hip[0] * (portrait ? .62 : 1), 0, p.aimBlend);
+  const y = THREE.MathUtils.lerp(hip[1] * scale, -((ud.sightY ?? .185) - .003) * scale, p.aimBlend);
   const z = (pistol ? -.46 : -.49) * (portrait ? 1.1 : 1);
   const bob = (reduced ? 0 : Math.sin(p.bob) * .009 * p.moving) * (1 - p.aimBlend * .8);
   gunRig.position.set(x + bob, y + Math.abs(bob) + p.weaponKick * .4, z + p.weaponKick);
   gunRig.rotation.set(p.weaponKick * .7, -p.weaponKick * .13, 0);
+  // Lighting follows the mission (and the flashlight when it is on).
+  const k = Math.min(1, view.light + (p.flashlight ? .35 : 0));
+  if (Math.abs(k - viewLight) > .005) { viewLight = k; setViewLight(k, forged); }
+  ud.counter?.userData.set(p.ammo?.[p.weapon]?.mag ?? 0, (p.ammo?.[p.weapon]?.mag ?? 0) <= (WEAPONS[p.weapon]?.cap ?? 30) * .25);
+  for (const m of ud.glow ?? []) m.emissiveIntensity = 1.4 + p.muzzleLeft * 40;
   if (p.reloadLeft > 0) {
     const t = 1 - p.reloadLeft / p.reloadTotal;
     gunRig.position.y -= Math.sin(t * Math.PI) * .19; gunRig.rotation.z = -Math.sin(t * Math.PI) * .5; gunRig.rotation.x -= Math.sin(t * Math.PI) * .25;
-  }
+    // The support hand drops to the magazine and comes back with a fresh one.
+    if (ud.left) { const h = THREE.MathUtils.smoothstep(t, .1, .35) * (1 - THREE.MathUtils.smoothstep(t, .65, .9)); ud.left.position.set(0, -.13 * h, .2 * h); ud.left.rotation.x = .5 * h; }
+  } else if (ud.left) { ud.left.position.set(0, 0, 0); ud.left.rotation.x = 0; }
   if (p.swapLeft > 0) gunRig.position.y -= p.swapLeft * .8;
   muzzle.visible = armed && p.muzzleLeft > 0 && p.weapon !== 'grenade' && p.weapon !== 'spistol';
-  muzzle.position.z = pistol ? -.22 : p.weapon === 'shotgun' ? -.74 : p.weapon === 'dmr' ? -.88 : -.78; muzzle.rotation.z = Math.random() * 6;
+  if (muzzle.visible) { muzzle.position.set(0, ud.muzzle?.[0] ?? .03, ud.muzzle?.[1] ?? -.78); muzzle.rotation.z = Math.random() * 6; muzzle.scale.setScalar(.8 + Math.random() * .45); }
   viewCamera.fov = 70 - p.aimBlend * 7; viewCamera.updateProjectionMatrix();
 }
 

@@ -1,5 +1,6 @@
 import { THREE } from './three.js';
 import { $, coarse } from './dom.js';
+import { skyEnvironment, studioEnvironment, SKY_SHARE } from './envmap.js';
 
 export const canvas = $('world');
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -58,15 +59,32 @@ export const ENV_PRESETS = {
 // The weapon is rendered in a separate scene, so its near plane never clips through the world.
 export const weaponScene = new THREE.Scene();
 export const viewCamera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .01, 5);
-weaponScene.add(new THREE.HemisphereLight(0xcfe2ef, 0x69716b, 2.2));
+const gunHemi = new THREE.HemisphereLight(0xcfe2ef, 0x69716b, 1.7); weaponScene.add(gunHemi);
 const gunLight = new THREE.DirectionalLight(0xffe8c5, 2); gunLight.position.set(-2, 4, 3); weaponScene.add(gunLight);
+weaponScene.environment = studioEnvironment(renderer);
+/** How brightly the held weapon is lit (0..1), from the mission's light. The viewmodel adds the flashlight. */
+export const view = { light: 1 };
+/** Lights the weapon scene: k scales its lights, and each material's reflections (userData.env). */
+export function setViewLight(k, materials) {
+  gunHemi.intensity = 1.7 * k; gunLight.intensity = 2 * k;
+  for (const m of materials) m.envMapIntensity = (m.userData.env ?? 1) * k;
+}
+
+let ibl = true, lastEnv = null, skyRT = null;
+const lum = (hex, k) => { const c = new THREE.Color(hex); return (c.r * .2126 + c.g * .7152 + c.b * .0722) * k; };
+const DAY_LUM = lum(0xc5daee, 1.9) + lum(0xffd6a0, 2.8) * .35;
 
 /** Applies a level's sky, fog, light and shadow settings. */
 export function applyEnvironment(env) {
   renderer.toneMappingExposure = env.exposure ?? 1.05;
   scene.background = new THREE.Color(env.sky);
   scene.fog = new THREE.Fog(env.sky, env.fog[0], env.fog[1]);
-  hemi.color.set(env.hemi?.[0] ?? 0xc5daee); hemi.groundColor.set(env.hemi?.[1] ?? 0x555b4c); hemi.intensity = env.hemi?.[2] ?? 1.9;
+  lastEnv = env;
+  hemi.color.set(env.hemi?.[0] ?? 0xc5daee); hemi.groundColor.set(env.hemi?.[1] ?? 0x555b4c); hemi.intensity = (env.hemi?.[2] ?? 1.9) * (ibl ? 1 - SKY_SHARE : 1);
+  // Reflections: part of the hemisphere light moves into a sky map built from the same colours.
+  skyRT?.dispose(); skyRT = ibl ? skyEnvironment(renderer, env) : null; scene.environment = skyRT?.texture ?? null;
+  const l = lum(env.hemi?.[0] ?? 0xc5daee, env.hemi?.[2] ?? 1.9) + lum(env.sun?.color ?? 0xffd6a0, env.sun?.intensity ?? 2.8) * .35;
+  view.light = THREE.MathUtils.clamp(Math.sqrt(l / DAY_LUM), .3, 1);
   sun.color.set(env.sun?.color ?? 0xffd6a0); sun.intensity = env.sun?.intensity ?? 2.8;
   sun.position.set(...(env.sun?.pos ?? [-48, 53, 30])); sun.target.position.set(0, 0, 0);
   const s = env.shadowExtent ?? 83;
@@ -75,6 +93,8 @@ export function applyEnvironment(env) {
 }
 
 export function setQuality(v) {
+  // Low quality skips the reflection maps (the hemisphere light takes back their share).
+  const want = v !== 'low'; if (want !== ibl) { ibl = want; if (lastEnv) applyEnvironment(lastEnv); }
   const scale = { low: 1, medium: coarse ? 1.15 : 1.35, high: 1.75 }[v];
   renderer.setPixelRatio(Math.min(devicePixelRatio, scale));
   renderer.shadowMap.enabled = v !== 'low';
