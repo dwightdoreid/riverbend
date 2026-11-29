@@ -423,8 +423,11 @@ async function mission08() {
   await goNext(8);
   check('next mission -> 08 briefing', S().status === 'briefing' && S().mission === 'm08', S().mission);
   await click('startBtn'); godMode();
-  const V = (x, z) => new THREE.Vector3(x, 0, z);
-  check('initial state: west + north live, east + south dead', liveAt(V(-25, 0)) && liveAt(V(0, -12)) && !liveAt(V(25, 0)) && !liveAt(V(0, 12)));
+  const V = (x, z) => new THREE.Vector3(x, 0, z), SW = await import('../src/game/switching.js');
+  const at = (prop, part = 'handle') => { const q = G.props[prop][part === 'lock' ? 'lockAt' : part === 'test' ? 'pos' : 'handle']; teleport(q.x, q.z, 0); };
+  const sub = () => document.getElementById('objectiveSub').textContent;
+  check('initial: Bus 1, Bus 2 and the incomer bay live, Feeder 7 dead', liveAt(V(-25, 0)) && liveAt(V(25, 0)) && liveAt(V(0, -12)) && !liveAt(V(0, 12)));
+  check('programme shown: step 1 is opening CB-IN1', /Step 1\/11 · Open CB-IN1/.test(sub()), sub());
 
   // Live sections hurt players (with a HUD warning) and fry machines.
   await waitSim(Math.max(0, G.protectUntil - G.elapsed) + .2);   // past spawn protection
@@ -436,22 +439,65 @@ async function mission08() {
   await waitSim(1.5);
   check('machines in live sections take damage', laneBot.hp < laneBot.maxHp || laneBot.dead, laneBot.hp.toFixed(0) + '/' + laneBot.maxHp);
 
-  // Interlock: closing B while A is still closed = arc flash, B trips back open.
-  teleport(12, -21.6); dmg0 = G.local.stats.damage; await holdE(1.6);
-  check('unsafe close -> arc flash, breaker trips', G.props.panelB.style === 'off' && G.local.stats.damage - dmg0 >= 30 && G.messages.some(m => /FAULT/.test(m.text)), 'B=' + G.props.panelB.style + ' dmg=' + (G.local.stats.damage - dmg0).toFixed(0));
+  // Isolators don't break load: opening ISO-IN1 with CB-IN1 still closed = arc flash, and it jams.
+  at('isoIn1'); dmg0 = G.local.stats.damage; await holdE(2.4);
+  check('isolator opened on load -> arc flash, stays closed, jams', SW.isClosed('ISO-IN1') && G.local.stats.damage - dmg0 >= 30 && G.messages.some(m => /ARC FLASH/.test(m.text)) && /jammed/.test(G.local.interaction?.name ?? ''),
+    'closed=' + SW.isClosed('ISO-IN1') + ' dmg=' + (G.local.stats.damage - dmg0).toFixed(0) + ' prompt=' + G.local.interaction?.name);
+  G.switching.jam = {};
+  // Earths need a proof of dead; a live section tests live.
+  at('esB1'); await holdE(2.2);
+  check('earth refused without a proof of dead', !SW.isClosed('ES-B1'));
+  at('tpB1', 'test'); await holdE(2);
+  check('test point on a live Bus 1 reads LIVE', G.props.tpB1.style === 'live', G.props.tpB1.style);
 
-  // Safe order: open A, open C, close D, close B.
-  teleport(-12, -21.6); await holdE(1.6);
-  check('open A -> west lane dead', G.props.panelA.style === 'off' && !liveAt(V(-25, 0)) && G.fired.has('a-open'));
-  check('objective shows breaker states', /A ○/.test(document.getElementById('objectiveSub').textContent) && /C ●/.test(document.getElementById('objectiveSub').textContent), document.getElementById('objectiveSub').textContent);
-  teleport(-23, 22.4); await holdE(1.6);
-  check('open C -> north strip dead', G.props.panelC.style === 'off' && !liveAt(V(0, -12)) && G.fired.has('c-open'));
-  teleport(13, 24.4); await holdE(1.6);
-  check('close D -> south strip live', G.props.panelD.style === 'on' && liveAt(V(0, 12)));
-  teleport(12, -21.6); await holdE(1.6); await waitSim(.4);
-  check('close B -> Feeder 7 routed + checkpoint', S().objective === 1 && G.checkpoint?.name === 'Feeder routed' && liveAt(V(25, 0)), S().objective + ' ' + G.checkpoint?.name);
-  G.objState.hold = 39.7; teleport(-8, 2); await waitSim(3);
-  check('hold while Feeder 7 syncs -> mission won', S().status === 'won', S().status);
+  // Breaker first.
+  at('cbIn1'); await holdE(1.6);
+  check('open CB-IN1 -> Bus 1 and the incomer bay dead', !SW.isClosed('CB-IN1') && !liveAt(V(-25, 0)) && !liveAt(V(0, -12)) && G.fired.has('in1-open'));
+  check('programme moves on to locking it', /Step 2\/11 · Lock & tag CB-IN1/.test(sub()), sub());
+  // Halvard's remote close: unlocked, it goes through.
+  G.switching.remoteT = .05; await waitSim(.4);
+  check('Halvard remote-closes an unlocked CB-IN1', SW.isClosed('CB-IN1') && liveAt(V(-25, 0)) && G.messages.some(m => /REMOTE/.test(m.text)));
+  at('cbIn1'); await holdE(1.6); at('cbIn1', 'lock'); await holdE(1.4);
+  check('CB-IN1 open and locked & tagged', !SW.isClosed('CB-IN1') && SW.isLocked('CB-IN1') && G.props.cbIn1.style === 'locked');
+  G.switching.remoteT = .05; await waitSim(.4);
+  check('a lock blocks Halvard\'s remote close', !SW.isClosed('CB-IN1') && G.messages.some(m => /refused: locked out/.test(m.text)));
+  at('cbIn1'); await frames(2);
+  check('a locked device can\'t be operated', /locked out/.test(G.local.interaction?.name ?? ''), G.local.interaction?.name);
+
+  // Now the isolator is off-load: safe.
+  at('isoIn1'); await holdE(2.4); at('isoIn1', 'lock'); await holdE(1.4);
+  check('ISO-IN1 opened off-load and locked', !SW.isClosed('ISO-IN1') && SW.isLocked('ISO-IN1'));
+  // Trap: closing ISO 7-2 while ISO 7-1 still joins the dead Bus 1 would energise Bus 1 through an isolator.
+  at('iso72'); dmg0 = G.local.stats.damage; await holdE(2.4);
+  check('isolator that would energise Bus 1 -> arc flash', !SW.isClosed('ISO 7-2') && G.local.stats.damage - dmg0 >= 30);
+  G.switching.jam = {};
+  at('iso71'); await holdE(2.4); at('iso71', 'lock'); await holdE(1.4);
+  check('ISO 7-1 open and locked: Bus 1 isolated both sides', !SW.isClosed('ISO 7-1') && SW.isLocked('ISO 7-1'));
+  at('tpB1', 'test'); await holdE(2);
+  check('Bus 1 proven dead', G.props.tpB1.style === 'dead' && /Apply earth ES-B1/.test(sub()), G.props.tpB1.style + ' ' + sub());
+  at('esB1'); await holdE(2.2); at('esB1', 'lock'); await holdE(1.4);
+  check('earth applied and locked on', SW.isClosed('ES-B1') && SW.isLocked('ES-B1') && SW.nodeEarthed('bus1') && G.fired.has('b1-earthed'));
+  at('iso72'); await holdE(2.4);
+  check('ISO 7-2 closes onto the dead stub safely', SW.isClosed('ISO 7-2'));
+  at('cb7'); await holdE(1.6); await waitSim(.4);
+  check('CB7 closed -> Feeder 7 live from Bus 2, objective done + checkpoint', SW.nodeLive('f7') && liveAt(V(0, 12)) && S().objective === 1 && G.checkpoint?.name === 'Station switched', S().objective + ' ' + G.checkpoint?.name);
+  G.objState.hold = 39.7; teleport(0, 28); await waitSim(3);
+  check('hold while Feeder 7 picks up load -> mission won', S().status === 'won', S().status);
+
+  // Replay: earth Bus 1 with CB-IN1 open but not locked and ISO-IN1 still closed, and Halvard's
+  // remote close backfeeds the earth: the station trips and the mission fails.
+  await click(document.getElementById('replayBtn') ? 'replayBtn' : 'restartBtn'); godMode(); await frames(3);
+  for (const [id, st] of [['cbIn1', 'open'], ['iso71', 'locked']]) G.props[id].setStyle(st);
+  at('tpB1', 'test'); await holdE(2); at('esB1'); await holdE(2.2);
+  check('earth goes on a dead (unlocked) Bus 1', SW.isClosed('ES-B1'));
+  G.switching.remoteT = .05; await waitSim(3.5);
+  check('remote close onto the earth -> station fault, mission failed', S().status === 'lost' && G.fault === 'CB-IN1', S().status + ' fault=' + G.fault);
+
+  // Lineman: no programme, just the goal.
+  const D = await import('../src/game/difficulty.js'), M = await import('../src/game/mission.js'), flow = await import('../src/game/flow.js');
+  D.setDifficulty('lineman'); flow.selectMission(7); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  check('Lineman: goal only, no programme or marker', /^Goal:/.test(sub()) && M.objectivePositions().length === 0, sub());
+  D.setDifficulty('operator');
 }
 
 async function mission09() {

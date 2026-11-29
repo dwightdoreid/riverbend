@@ -19,7 +19,7 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 392 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 406 scripted solo checks (missions 01–20, phase 4 features + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
 python3 tools/coop_test.py                   # 36 co-op checks: host + client windows
@@ -69,7 +69,7 @@ src/
     avatars.js        teammates' jointed bodies (walk, crouch, aim, downed) and name tags
     turrets.js        deployable auto-turrets
     blackout.js       rolling-blackout districts (lit/dark schedule, visibility)
-    switching.js      breaker puzzle: live zones, interlocks, arc flash
+    switching.js      substation switching network: breakers, isolators, earths, prove dead, lock & tag, live zones
     weather.js        wind, lightning strikes, rain
     bosses.js         boss enemy types (Spillway Warden, Ironwalker, LODESTAR Core), mortar shells and warning rings
   net/net.js          co-op session: lobby, snapshots, events, host/client roles
@@ -91,7 +91,7 @@ Missions are plain data. Copy a file in `src/missions/`, change its contents, th
 - **level**: an id from `src/levels/index.js`. **environment**: `day`, `dusk`, `night`, `storm`, `snow` or `underground` (`ENV_PRESETS` in `engine/render.js`).
 - **blackout**: `{ period, litFraction, offsets: { districtId: seconds } }` runs rolling blackouts on levels that define districts (Port Calder). Lit districts expose players; dark ones hide them.
 - **reinforcements**: `[[x, z]...]`, the points Spotters call Skimmers from.
-- **switching**: `{ breakers: { id: { panel, feeds } }, zones: { name: { rect } }, interlocks: [{ close, whileClosed, hint }], goal: { id: closed }, dps }`. Breakers are panel props (`style: 'on'` = closed). Closed breakers energize their zones, which hurt players and machines. Closing a breaker against an interlock causes an arc flash.
+- **switching**: a substation network. `{ sources: [node], nodes: { id: { label, zone: [x0, z0, x1, z1], stub } }, devices: { id: { kind: 'breaker' | 'isolator' | 'earth', prop, a, b } }, goal: { closed, open, locked, live }, programme: [{ op: 'open' | 'close' | 'lock', dev } | { op: 'prove', node }], remote: { device, every, warn, who, warning, blocked, closed }, diagram, dps }`. Live nodes are those joined to a source through closed breakers and isolators; live zones hurt players and machines. Rules follow real practice: breakers can always be operated; isolators must not change whether a non-stub node is live, nor tie two live parts together (arc flash, 20 s jam); earth switches need a proof of dead from the node's `testpoint`; energising an earthed node trips the station (mission failed). Open devices (or an applied earth) can be locked & tagged at their lock box, which also blocks `remote` closes (Halvard's SCADA). The `programme` is shown step by step (with the objective marker) below Lineman; Lineman gets only the objective's `sub`. Device and test-point states live in prop styles, so checkpoints and co-op carry them.
 - **weather**: `{ wind: { dir, base, gust }, lightning: { every: [min, max], radius, damage, tall: [[x, z]...] }, rain: true, snow: true }`. Wind pushes grenades, smoke and moving players. Lightning strikes after a warning ring.
 - **empHud**: `true` takes the HUD aids offline (no minimap, marker or compass). The objective pings in stereo from its direction instead.
 - **emps**: EMP grenades per player (X). They stun every machine within 8 m for 4.5 s.
@@ -99,7 +99,7 @@ Missions are plain data. Copy a file in `src/missions/`, change its contents, th
 - **turrets**: how many auto-turrets each player carries (T to deploy). The `giveTurrets` event hands out more.
 - **loadout**: guns available, in key order. Defaults to `['rifle', 'pistol']`; the options are `rifle`, `shotgun`, `dmr`, `arc` (stuns and chains between machines) and `pistol`.
 - **spawns**: `[x, z, yaw]`, one per co-op slot.
-- **props**: named objects. Types: `terminal`, `extraction`, `survivor`, `panel`, `floodlight`, `camera` (stealth missions), `gasTurbine`, `vent`, `valve`, `heatZone`, `mirrorNode`, `controlPoint`, `truck`, `train`, `battery` (a wagon shunted to `to` once coupled), `turbine`, `relay`, `beacon` (light column landmark), `barricade`, `lever`, `door` (`open` clears it), `drive`, `payphone`, `cable`, `mimic` (a live breaker diagram) and `marker` (an invisible target point). Each has a `style` that events can change (`gone` removes a truck or barricade). There's also a `generator` type.
+- **props**: named objects. Types: `terminal`, `extraction`, `survivor`, `panel`, `floodlight`, `camera` (stealth missions), `gasTurbine`, `vent`, `valve`, `heatZone`, `mirrorNode`, `controlPoint`, `truck`, `train`, `battery` (a wagon shunted to `to` once coupled), `turbine`, `relay`, `beacon` (light column landmark), `barricade`, `lever`, `door` (`open` clears it), `drive`, `payphone`, `cable`, `mimic` (the switching network's live single-line diagram), `switchgear` (`kind: breaker | isolator | earth`, styles `open` / `closed` / `locked`), `testpoint` (`node`; styles `idle` / `dead` / `live`) and `marker` (an invisible target point). Each has a `style` that events can change (`gone` removes a truck or barricade). There's also a `generator` type.
 - **Prop health:** any prop with a collision body can take `hp`. Machine fire damages it, players hold E next to it to repair it (`repairable`, default true), and `onDestroyed` events run when it's lost. `label` names it in the HUD. With `downStyle` (e.g. `'offline'`) and `upStyle`, zero health knocks the prop out instead of destroying it, and players hold E next to it to reboot it at half health.
 - **escort**: `{ prop, path: [[x, z]...], speed, radius, contactRadius, blockAhead, hp, onDestroyed }`. The vehicle drives the path during `escort` objectives.
 - **pickups**: `[x, z, 'ammo' | 'med']`.
@@ -114,7 +114,7 @@ Missions are plain data. Copy a file in `src/missions/`, change its contents, th
 - `reach`: get within `radius` of the target.
 - `hold`: stay within `radius` for `time` seconds while waves come in.
 - `eliminate`: destroy every machine.
-- `switching`: operate the mission's breakers (hold E at a panel) until the `goal` state is reached.
+- `switching`: operate the station (hold E at a device's handle, lock box or a test point) until the objective's `goal` (default: the mission's) is reached.
 - `kill`: destroy the enemies with a given `tag`, such as a boss. The objective marker follows them.
 - `survive`: last `time` seconds anywhere. With `guard: [propIds]`, the objective box shows those props' health.
 - `uplink`: keep the `targets` props in their online style for `time` seconds. Progress scales with how many are online.
@@ -126,7 +126,7 @@ Each objective can have `onStart` and `onComplete` events.
 
 **Events** (`{ do: ..., ... }`): `say`, `radio`, `feed`, `noise`, `investigate`, `propStyle`, `spawn` (enemy waves), `checkpoint`, `giveTurrets`, `wait`, `win` and `fail`. New ones go in the `EVENTS` table in `game/mission.js`.
 
-**Trigger conditions** (`when`): `time`, `enter: [x, z, r]`, `near: [prop, r]`, `hold: seconds`, `collected: n`, `enemiesLeft: n`, `escort: waypointIndex`, `destroyed: [[propIds], n]`, `breaker: [id, closed]` and `enemyHp: [tag, fraction]`. `hold` also counts time in `survive` objectives.
+**Trigger conditions** (`when`): `time`, `enter: [x, z, r]`, `near: [prop, r]`, `hold: seconds`, `collected: n`, `enemiesLeft: n`, `escort: waypointIndex`, `destroyed: [[propIds], n]`, `breaker: [id, closed]` (any switching device), `locked: id`, `live: [node, on]` and `enemyHp: [tag, fraction]`. `hold` also counts time in `survive` objectives.
 
 ## Co-op (1–4 players)
 
@@ -243,7 +243,7 @@ The Swift medal's par times (`PAR` in `src/game/medals.js`) are measured, not gu
 `tools/par_times.py` loads `index.html?partimes=mNN`, and `tools/partimes.js` plays the mission
 through the real game. It walks (no sprinting) along its own 0.5 m pathfinding grid to each
 objective, holds E on objective interactions, and waits out timers, holds and escorts. It solves the
-mission 8 breakers in a fixed order. Fights aren't simulated: machines that come for it, block an
+mission 8 switching programme. Fights aren't simulated: machines that come for it, block an
 escort, or that an objective needs dead are removed and logged. Par = (walking time + fight
 allowance) × 1.5, rounded up to 15 s. A kill outside a timed phase adds 3 s + hp/70 s, a boss
 hp/35 + 20 s, and a shootable target hp/70 + 5 s. Mission 15's walking time is doubled for

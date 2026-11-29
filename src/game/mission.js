@@ -13,7 +13,7 @@ import { spawnProps, spawnPickups, repairProp, rebootProp, isDown } from './prop
 import { clearTurrets, snapshotTurrets, restoreTurrets } from './turrets.js';
 import { clearBossFx } from './bosses.js';
 import { resetBlackout, updateBlackout } from './blackout.js';
-import { setupSwitching, breakerNear, operate, isClosed, goalReached } from './switching.js';
+import { setupSwitching, switchCandidate, switchAction, isClosed, isLocked, nodeLive, goalReached, programmeStep, programmeShown, switchingSnapshot, restoreSwitching } from './switching.js';
 import { setupWeather } from './weather.js';
 import { setupStealth, raiseAlarm, intrusion, wakeGuards } from './stealth.js';
 import { diff } from './difficulty.js';
@@ -186,6 +186,7 @@ export function objectiveTargets(o = currentObjective()) {
 }
 export function objectivePositions() {
   const o = currentObjective();
+  if (o?.type === 'switching') { const s = programmeShown() ? programmeStep() : null; return s?.pos ? [s.pos] : []; }
   if (o?.type === 'kill') return G.enemies.filter(e => !e.dead && e.def.tag === o.tag).map(e => e.pos.clone().setY(e.type.centerY));
   return objectiveTargets().map(posOf);
 }
@@ -212,7 +213,11 @@ export function objectiveText() {
   if (o.type === 'capture') sub = (o.sub ? o.sub + ' · ' : '') + pts();
   if (o.type === 'sync' && G.grid) sub = 'Sync ' + Math.floor(Math.min(1, G.objState.hold / o.time) * 100) + '% · ' + G.grid.f.toFixed(2) + ' Hz · ' + pts();
   if (o.watch && G.props[o.watch]) { const q = G.props[o.watch]; sub += ' · ' + (q.label ?? q.id) + ' ' + (q.cap >= .99 ? 'SECURE' : Math.round((1 - q.cap) / 2 * 100) + '% OVERRIDDEN'); }
-  if (o.type === 'switching') sub = Object.keys(G.mission.switching.breakers).map(id => id + (isClosed(id) ? ' ●' : ' ○')).join('   ') + (o.sub ? ' · ' + o.sub : '');
+  if (o.type === 'switching') {
+    // Below Lineman the switching programme is read out step by step; on Lineman only the goal.
+    const s = programmeShown() ? programmeStep() : null;
+    sub = s ? 'Step ' + s.n + '/' + s.total + ' · ' + s.text : (o.sub ?? '');
+  }
   if (o.timeLimit) {
     const left = Math.max(0, Math.ceil(o.timeLimit - G.objState.t));
     sub = '⏱ ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + (sub ? ' · ' + sub : '');
@@ -299,7 +304,7 @@ export function updateObjective(dt) {
       updateHUD();
     }
   } else if (o.type === 'switching') {
-    if (goalReached()) completeObjective(alive[0] ?? G.local);
+    if (goalReached(o.goal)) completeObjective(alive[0] ?? G.local);
   } else if (o.type === 'survive') {
     G.objState.hold += dt;
     if (G.objState.hold >= o.time) completeObjective(alive[0] ?? G.local);
@@ -379,6 +384,8 @@ const CONDITIONS = {
   hold: t => ['hold', 'survive', 'uplink', 'sync'].includes(currentObjective()?.type) && G.objState.hold >= t,
   destroyed: ([ids, n]) => ids.filter(id => G.props[id]?.style === 'wrecked').length >= n,
   breaker: ([id, closed]) => !!G.mission.switching && isClosed(id) === closed,
+  locked: id => !!G.mission.switching && isLocked(id),
+  live: ([node, on]) => !!G.mission.switching && nodeLive(node) === on,
   enemyHp: ([tag, frac]) => G.enemies.some(e => e.def.tag === tag && (e.dead || e.hp <= e.maxHp * frac)),
   collected: n => G.objState.collected.size >= n,
   style: ([id, style]) => G.props[id]?.style === style,
@@ -410,6 +417,7 @@ function takeCheckpoint(name = 'Checkpoint') {
     escort: G.escort ? { s: G.escort.s, hp: G.escort.hp } : null,
     propHp: Object.fromEntries(Object.values(G.props).filter(p => p.maxHp).map(p => [p.id, p.hp])),
     turrets: snapshotTurrets(),
+    switching: switchingSnapshot(),
     stealth: G.stealth ? { meter: G.stealth.meter, alarm: G.stealth.alarm, alert: G.stealth.alert, alertAt: G.stealth.alertAt, alertReason: G.stealth.alertReason } : null,
     used: Object.values(G.props).filter(q => q.used).map(q => q.id),
     enemies: snapshotEnemies(),
@@ -446,6 +454,7 @@ function applyCheckpoint(c) {
     if (s.stats) Object.assign(p.stats, s.stats);
   });
   restoreTurrets(c.turrets ?? []);
+  restoreSwitching(c.switching);
   if (G.stealth && c.stealth) Object.assign(G.stealth, c.stealth, { waveT: G.mission.stealth?.waves?.every ?? 30 });
   if (G.stealth?.alert > 0 && G.stealth.alertAt) wakeGuards(G.stealth.alertAt);
   for (const id of c.used ?? []) if (G.props[id]) G.props[id].used = true;
@@ -476,10 +485,7 @@ function interactionCandidate(p) {
   for (const q of Object.values(G.props)) {
     if (q.use && !q.used && flat(q.pos, p.pos) < (q.use.reach ?? 2.4)) return { type: 'use', obj: q, name: q.use.action, time: q.use.time ?? 2 };
   }
-  if (kind === 'switching') {
-    const id = breakerNear(p, o.reach ?? 2.6);
-    if (id) return { type: 'breaker', obj: id, name: (isClosed(id) ? 'Open' : 'Close') + ' breaker ' + id, time: o.time ?? 1.4 };
-  }
+  if (kind === 'switching') { const s = switchCandidate(p); if (s) return s; }
   for (const q of Object.values(G.props)) {
     if (q.downStyle && q.style === q.downStyle && flat(q.pos, p.pos) < 3.2) {
       return { type: 'reboot', obj: q, name: 'Reboot ' + (q.label ?? 'equipment'), time: 3 };
@@ -509,7 +515,7 @@ export function updateInteract(p, dt) {
   if (c.type === 'revive') { if (c.obj.downed) revive(c.obj, p); return; }
   if (c.type === 'takedown') { if (!c.obj.dead && c.obj.state === 'patrol') { damageEnemy(c.obj, 1e6, false, p, { explosive: true }); feed('Silent takedown'); } return; }
   if (c.type === 'use') { c.obj.used = true; sfxFor(p, 'objective'); runEvents(c.obj.use.events); updateHUD(); return; }
-  if (c.type === 'breaker') { operate(c.obj, p); updateHUD(); return; }
+  if (c.type === 'switch') { switchAction(c.obj, p); updateHUD(); return; }
   if (c.type === 'reboot') { rebootProp(c.obj); sfxFor(p, 'objective'); feed((p.local ? 'You' : p.name) + ' rebooted ' + (c.obj.label ?? 'equipment')); updateHUD(); return; }
   if (c.type === 'repair') { repairProp(c.obj); sfxFor(p, 'objective'); feed((p.local ? 'You' : p.name) + ' patched ' + (c.obj.label ?? 'equipment')); return; }
   if (c.type === 'objective') {

@@ -16,7 +16,7 @@ export const MEDALS = [
   { id: 'hardened', label: 'Hardened', hint: () => 'Win on Lineman' },
 ];
 export const PAR = {
-  m01: 90, m02: 210, m03: 255, m04: 405, m05: 375, m06: 210, m07: 270, m08: 210, m09: 240, m10: 270,
+  m01: 90, m02: 210, m03: 255, m04: 405, m05: 375, m06: 210, m07: 270, m08: 195, m09: 240, m10: 270,
   m11: 225, m12: 210, m13: 195, m14: 225, m15: 150, m16: 270, m17: 195, m18: 165, m19: 285, m20: 255,
 };
 export const parFor = m => m.par ?? PAR[m.id] ?? 480;

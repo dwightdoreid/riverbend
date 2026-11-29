@@ -5,6 +5,7 @@ import { box, cyl, rod, geo, mesh, glowMats, sign } from '../engine/builders.js'
 import { G } from './state.js';
 import { addMover, block, addSolid, castSolid } from './world.js';
 import { markNavDirty } from './nav.js';
+import { nodeLive, nodeEarthed } from './switching.js';
 import { sound } from '../engine/audio.js';
 import { showHit } from '../ui/hud.js';
 import { districtLit } from './blackout.js';
@@ -269,36 +270,144 @@ const PROP_TYPES = {
     };
   },
 
-  // Station mimic board: a live one-line diagram of the mission's breakers and feeder.
+  // Station mimic board: the mission's single-line diagram (switching.diagram), drawn live from
+  // the network: energised sections glow amber, dead ones are dim, earthed ones green. Breakers
+  // are squares (filled = closed), isolators blades, earths a blade to the earth symbol; locks are
+  // marked with a yellow tag.
   mimic(parent, def) {
     const [x, z] = def.at, root = new THREE.Group(); parent.add(root);
     const g = new THREE.Group(); root.add(g); g.position.set(x, 0, z); g.rotation.y = def.yaw ?? 0;
-    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    for (const dx of [-1.7, 1.7]) box(g, dx, 1.1, 0, .14, 2.2, .14, 'steel');
-    box(g, 0, 2.2, 0, 3.6, 2, .12, 'dark');
-    box(g, 0, 2.2, -.07, 3.4, 1.7, .02, new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .8 }));
+    for (const dx of [-1.9, 1.9]) box(g, dx, 1.2, 0, .14, 2.4, .14, 'steel');
+    box(g, 0, 2.3, 0, 4, 2.1, .12, 'dark');
+    box(g, 0, 2.3, -.07, 3.8, 1.9, .02, new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .85 }));
     let sig = '';
     const draw = () => {
-      const sw = G.mission?.switching; if (!sw) return;
-      const ids = Object.keys(sw.breakers), closed = id => G.props[sw.breakers[id].panel]?.style === 'on';
-      const next = ids.map(id => closed(id) ? 1 : 0).join('');
+      const sw = G.mission?.switching, dg = sw?.diagram; if (!dg) return;
+      const devs = Object.keys(sw.devices), tps = Object.values(G.props).filter(q => q.type === 'testpoint');
+      const next = devs.map(id => G.props[sw.devices[id].prop]?.style).join() + '|' + Object.keys(sw.nodes).map(n => (nodeLive(n) ? 'L' : '') + (nodeEarthed(n) ? 'E' : '')).join() + '|' + tps.map(q => q.style).join();
       if (next === sig) return; sig = next;
-      ctx.fillStyle = '#0d1b21'; ctx.fillRect(0, 0, 512, 256);
-      ctx.fillStyle = '#e9efe4'; ctx.font = 'bold 22px sans-serif'; ctx.fillText(def.title ?? 'STATION MIMIC', 18, 32);
-      ids.forEach((id, i) => {
-        const bx = 30 + i * 120, on = closed(id);
-        ctx.strokeStyle = '#7f98a3'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx + 30, 60); ctx.lineTo(bx + 30, 200); ctx.stroke();
-        ctx.fillStyle = on ? '#e0503a' : '#3fb06a'; ctx.fillRect(bx + 10, 105, 40, 40);
-        ctx.fillStyle = '#0d1b21'; ctx.font = 'bold 24px sans-serif'; ctx.fillText(id, bx + 22, 133);
-        ctx.fillStyle = on ? '#ff9a7a' : '#9fd6ae'; ctx.font = '15px sans-serif'; ctx.fillText(on ? 'CLOSED' : 'OPEN', bx + 4, 172);
-        ctx.fillStyle = '#b8cac7'; ctx.fillText('→ ' + sw.breakers[id].feeds, bx + 4, 222);
-      });
-      const live = Object.entries(sw.goal).every(([id, want]) => closed(id) === want);
-      ctx.fillStyle = live ? '#f3ba65' : '#7f98a3'; ctx.font = 'bold 18px sans-serif'; ctx.fillText((def.feeder ?? 'FEEDER') + (live ? ' · LIVE' : ' · DEAD'), 300, 32);
+      ctx.fillStyle = '#0d1b21'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#e9efe4'; ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(def.title ?? 'STATION MIMIC', 24, 44);
+      const col = n => nodeLive(n) ? '#ffb040' : nodeEarthed(n) ? '#4fd07a' : '#56707a';
+      ctx.lineCap = 'round';
+      for (const [n, segs] of Object.entries(dg.nodes)) {
+        ctx.strokeStyle = col(n); ctx.lineWidth = nodeLive(n) ? 7 : 5;
+        for (const [x0, y0, x1, y1] of segs) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+      }
+      for (const [x0, y0, label] of dg.fixed ?? []) {          // fixed closed breakers (not operable here)
+        ctx.fillStyle = '#c04030'; ctx.fillRect(x0 - 16, y0 - 16, 32, 32);
+        ctx.fillStyle = '#b8cac7'; ctx.font = '17px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, x0, y0 - 24);
+      }
+      for (const [id, [cx, cy, dir]] of Object.entries(dg.devices)) {
+        const d = sw.devices[id], st = G.props[d.prop]?.style, closed = st === 'closed' || (d.kind === 'earth' && st === 'locked');
+        const v = dir === 'v', ax = v ? 0 : 1, ay = v ? 1 : 0;
+        ctx.textAlign = 'center';
+        if (d.kind === 'breaker') {
+          ctx.lineWidth = 4; ctx.strokeStyle = closed ? '#e0503a' : '#3fb06a'; ctx.fillStyle = closed ? '#e0503a' : '#0d1b21';
+          ctx.fillRect(cx - 16, cy - 16, 32, 32); ctx.strokeRect(cx - 16, cy - 16, 32, 32);
+          for (const s of [-1, 1]) { ctx.strokeStyle = '#7f98a3'; ctx.beginPath(); ctx.moveTo(cx + s * 16 * ax, cy + s * 16 * ay); ctx.lineTo(cx + s * 30 * ax, cy + s * 30 * ay); ctx.stroke(); }
+        } else if (d.kind === 'isolator') {
+          ctx.lineWidth = 5; ctx.strokeStyle = closed ? '#e0503a' : '#3fb06a';
+          const p0 = [cx - 25 * ax, cy - 25 * ay], p1 = [cx + 25 * ax, cy + 25 * ay];
+          ctx.beginPath(); ctx.moveTo(...p0);
+          if (closed) ctx.lineTo(...p1); else ctx.lineTo(cx + 18 * ax - 22 * ay, cy + 18 * ay - 22 * ax);
+          ctx.stroke();
+          ctx.fillStyle = '#d8e4e0'; for (const q of [p0, p1]) { ctx.beginPath(); ctx.arc(q[0], q[1], 4, 0, 7); ctx.fill(); }
+        } else {
+          ctx.lineWidth = 4; ctx.strokeStyle = closed ? '#4fd07a' : '#7f98a3';
+          ctx.beginPath(); ctx.moveTo(cx, cy - 25); closed ? ctx.lineTo(cx, cy + 8) : ctx.lineTo(cx + 18, cy + 2); ctx.stroke();
+          for (const [w, yy] of [[26, 14], [17, 21], [8, 28]]) { ctx.beginPath(); ctx.moveTo(cx - w / 2, cy + yy); ctx.lineTo(cx + w / 2, cy + yy); ctx.stroke(); }
+        }
+        ctx.fillStyle = '#d8e4e0'; ctx.font = 'bold 18px sans-serif';
+        if (v) { ctx.textAlign = 'left'; ctx.fillText(id, cx + 22, cy + 6); } else ctx.fillText(id, cx, cy - 26);
+        if (st === 'locked') {                                   // lock & tag
+          const tx = v ? cx - 44 : cx - 9, ty = v ? cy - 9 : cy + 22;
+          ctx.fillStyle = '#f3c13a'; ctx.fillRect(tx, ty, 18, 18); ctx.fillStyle = '#0d1b21'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('L', tx + 9, ty + 14);
+        }
+      }
+      for (const q of tps) {                                     // test points
+        const at = dg.tests?.[q.id]; if (!at) continue;
+        ctx.fillStyle = q.style === 'dead' ? '#4fd07a' : q.style === 'live' ? '#ff6a4a' : '#7f98a3';
+        ctx.beginPath(); ctx.arc(at[0], at[1], 8, 0, 7); ctx.fill();
+        ctx.font = '15px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(q.style === 'dead' ? 'PROVEN DEAD' : q.style === 'live' ? 'TESTED LIVE' : 'TEST POINT', at[0] + 14, at[1] + 5);
+      }
+      ctx.fillStyle = '#b8cac7'; ctx.font = 'bold 19px sans-serif'; ctx.textAlign = 'left';
+      for (const [text, lx, ly] of dg.labels ?? []) ctx.fillText(text, lx, ly);
+      // Legend and status.
+      ctx.font = '16px sans-serif'; ctx.fillStyle = '#ffb040'; ctx.fillText('━ LIVE', 24, H - 22); ctx.fillStyle = '#56707a'; ctx.fillText('━ DEAD', 110, H - 22);
+      ctx.fillStyle = '#4fd07a'; ctx.fillText('━ EARTHED', 200, H - 22); ctx.fillStyle = '#f3c13a'; ctx.fillText('■ LOCKED', 320, H - 22);
+      ctx.fillStyle = '#b8cac7'; ctx.fillText('RED CLOSED · GREEN OPEN', 430, H - 22);
+      for (const [i, [n, label]] of (dg.status ?? []).entries()) {
+        ctx.fillStyle = nodeLive(n) ? '#ffb040' : nodeEarthed(n) ? '#4fd07a' : '#7f98a3'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'right';
+        ctx.fillText(label + (nodeLive(n) ? ' · LIVE' : nodeEarthed(n) ? ' · EARTHED' : ' · DEAD'), W - 24, 44 + i * 28);
+      }
       tex.needsUpdate = true;
     };
     return { root, pos: new THREE.Vector3(x, 1.4, z), setStyle() {}, update() { draw(); } };
+  },
+
+  // Switchgear for the switching puzzle: a circuit breaker, an isolator (three blades that swing
+  // up when open) or an earth switch. def: { kind, at, yaw, label }. Front is local +z: the
+  // operating handle is front-left, the lock box front-right (prop.handle / prop.lockAt).
+  // Styles: 'open', 'closed', 'locked' (open and locked; for an earth, applied and locked).
+  switchgear(parent, def) {
+    const [x, z] = def.at, yaw = def.yaw ?? 0, kind = def.kind ?? 'breaker', root = new THREE.Group(); parent.add(root);
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; root.add(g);
+    const world = (lx, lz) => new THREE.Vector3(x + lx * Math.cos(yaw) + lz * Math.sin(yaw), 1.2, z - lx * Math.sin(yaw) + lz * Math.cos(yaw));
+    box(g, 0, .15, 0, 2.6, .3, 1.7, 'concrete');
+    const red = emissive(0xe0503a, 1.3), green = emissive(0x3fb06a, 1.3);
+    let flag = null; const blades = [];
+    if (kind === 'breaker') {
+      box(g, 0, 1.4, -.1, 1.5, 2.2, 1, 'edge'); box(g, 0, 1.4, .41, 1.3, 1.9, .04, 'dark');
+      for (const dx of [-.45, 0, .45]) { cyl(g, dx, 2.85, -.1, .11, .14, .7, 'ceramic', 8); cyl(g, dx, 3.25, -.1, .05, .05, .12, 'conductor', 6); }
+      flag = box(g, 0, 1.75, .44, .5, .3, .04, red);
+    } else if (kind === 'isolator') {
+      for (const dx of [-.8, 0, .8]) {
+        for (const dz of [-.55, .55]) { box(g, dx, .55, dz, .2, .5, .2, 'steel'); cyl(g, dx, 1.55, dz, .1, .13, 1.5, 'ceramic', 8); }
+        const b = new THREE.Group(); b.position.set(dx, 2.35, -.55); g.add(b);
+        const blade = box(b, 0, 0, .55, .08, .08, 1.1, 'conductor'); void blade; blades.push(b);
+      }
+      box(g, -.7, .85, .75, .45, .8, .3, 'dark');                       // operating mechanism
+      flag = box(g, -.7, 1.1, .91, .25, .18, .03, red);
+    } else {
+      box(g, 0, .55, 0, .26, .6, .26, 'amber'); cyl(g, 0, 2.2, -.5, .1, .13, 1.6, 'ceramic', 8);
+      box(g, 0, 3.05, -.5, .5, .1, .3, 'conductor');                     // fixed contact on the busbar side
+      const b = new THREE.Group(); b.position.set(0, .9, .1); g.add(b);
+      box(b, 0, 1, 0, .07, 2, .07, 'conductor'); blades.push(b);
+      for (const [w, y] of [[.7, .32], [.48, .37], [.26, .42]]) box(g, 0, y, .62, w, .04, .06, emissive(0x4fd07a, .8));
+      flag = box(g, -.7, 1.1, .7, .25, .18, .03, green);
+    }
+    // Lock box (front right): a yellow hasp; when locked, a padlock and a red danger tag hang off it.
+    box(g, .95, .95, .75, .34, .5, .2, 'amber');
+    const lock = box(g, .95, .72, .9, .14, .16, .08, 'steel'), tag = box(g, .95, .5, .9, .2, .26, .02, emissive(0xd63b2a, .6));
+    sign(g, 0, 3.75, 0, def.label ?? '', 1.9, .42);
+    const fx = Math.abs(Math.sin(yaw)) > .7;
+    block(x, z, fx ? 1.7 : 2.6, fx ? 2.6 : 1.7); addSolid(x - (fx ? .85 : 1.3), 0, z - (fx ? 1.3 : .85), x + (fx ? .85 : 1.3), 3.6, z + (fx ? 1.3 : .85));
+    return {
+      root, def, pos: world(0, 0), handle: world(-.75, 1.4), lockAt: world(.95, 1.4),
+      setStyle(s) {
+        const closed = s === 'closed' || (kind === 'earth' && s === 'locked');
+        flag.material = kind === 'earth' ? (closed ? green : red) : closed ? red : green;
+        if (kind === 'isolator') for (const b of blades) b.rotation.x = closed ? 0 : 1.15;
+        if (kind === 'earth') blades[0].rotation.x = closed ? -.24 : 1.25;
+        lock.visible = tag.visible = s === 'locked';
+      },
+      update() {},
+    };
+  },
+
+  // Test point for proving a section dead before earthing it. def: { at, node, label }.
+  // Styles: 'idle', 'dead' (proven dead), 'live' (tested live).
+  testpoint(parent, def) {
+    const [x, z] = def.at, root = new THREE.Group(); parent.add(root);
+    box(root, x, .7, z, .2, 1.4, .2, 'steel'); box(root, x, 1.35, z + .08, .45, .45, .2, 'dark');
+    const lamps = { idle: emissive(0x7f98a3, .4), dead: emissive(0x4fd07a, 1.8), live: emissive(0xe0503a, 2.2) };
+    const lamp = box(root, x, 1.48, z + .19, .14, .1, .03, lamps.idle);
+    sign(root, x, 1.95, z, def.label ?? 'TEST POINT', 1.1, .3);
+    block(x, z, .4, .4);
+    return { root, def, pos: new THREE.Vector3(x, 1.2, z), setStyle(s) { lamp.material = lamps[s] ?? lamps.idle; }, update() {} };
   },
 
   // Wind turbine: 30 m tower, nacelle and three 13 m blades. Style 'braked' (still, red) or
@@ -668,7 +777,7 @@ const PROP_TYPES = {
   },
 };
 
-const DEFAULT_STYLE = { terminal: 'amber', extraction: 'idle', survivor: 'present', panel: 'off', floodlight: 'off', truck: 'present', barricade: 'present', generator: 'running', door: 'closed', train: 'present', drive: 'present', payphone: 'idle', marker: 'idle', cable: 'live', mimic: 'idle', lever: 'normal', turbine: 'braked', relay: 'idle', beacon: 'on', battery: 'parked', camera: 'on', gasTurbine: 'cold', vent: 'active', valve: 'closed', heatZone: 'on', mirrorNode: 'copying', controlPoint: 'neutral' };
+const DEFAULT_STYLE = { terminal: 'amber', extraction: 'idle', survivor: 'present', panel: 'off', floodlight: 'off', truck: 'present', barricade: 'present', generator: 'running', door: 'closed', train: 'present', drive: 'present', payphone: 'idle', marker: 'idle', cable: 'live', mimic: 'idle', lever: 'normal', turbine: 'braked', relay: 'idle', beacon: 'on', battery: 'parked', camera: 'on', switchgear: 'open', testpoint: 'idle', gasTurbine: 'cold', vent: 'active', valve: 'closed', heatZone: 'on', mirrorNode: 'copying', controlPoint: 'neutral' };
 
 export function spawnProps(defs) {
   G.props = {};

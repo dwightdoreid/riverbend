@@ -1,7 +1,8 @@
 // Level: Kelso Street Switching Station, Port Calder. A square yard split by four bus sections:
 // west and east lanes (full height of the yard) and north and south strips across the middle.
-// Missions energize them through breakers (src/game/switching.js); the geometry leaves routes
-// between the four equipment quadrants that open and close as sections go live.
+// Mission 08 maps them to Bus 1, Bus 2, the Incomer 1 bay and the Feeder 7 bay, energised through
+// its switchgear (src/game/switching.js). The middle band and the south yard are kept clear for
+// that switchgear; routes between the areas open and close as sections go live.
 import { THREE } from '../engine/three.js';
 import { box, cyl, rod, ins, footing, sign, noiseTex, setSeed, rand } from '../engine/builders.js';
 import { block, addSolid } from '../game/world.js';
@@ -77,9 +78,9 @@ function build(w) {
   }
 
   // Equipment quadrants (cover and obstacles; routes between them stay open).
-  breakerBay(w, -8, -21); breakerBay(w, 8, -21); breakerBay(w, -9, 27); breakerBay(w, 7, 27.5);
+  breakerBay(w, -8, -21); breakerBay(w, 8, -21);
   transformer(w, -14, -28.5); transformer(w, 14, -28.5);
-  for (const [x, z, wd] of [[-8, 20, 4], [-15, 25, 3], [6, 19.5, 3], [16, 27, 3], [-15, -19.5, 3], [15, -19.5, 3], [-6, -27, 3], [5, -27, 3]]) cover(w, x, z, wd, 1.1, 1.25);
+  for (const [x, z, wd] of [[-5, 27, 3], [9, 27.5, 3], [-15, 31, 3], [-15, -19.5, 3], [15, -19.5, 3], [-6, -27, 3], [5, -27, 3]]) cover(w, x, z, wd, 1.1, 1.25);
 
   // Control building in the middle, with paths left free on either side.
   box(w, 0, 2, 0, 10, 4, 6, 'building'); box(w, 0, 4.2, 0, 10.6, .4, 6.6, 'roof');
@@ -87,7 +88,7 @@ function build(w) {
   for (const x of [-3, 3]) box(w, x, 2.6, 3.04, 1.6, 1, .06, new THREE.MeshStandardMaterial({ color: 0xf2dfb0, emissive: 0xf2cf8a, emissiveIntensity: .7 }));
   sign(w, 0, 3.6, 3.08, 'KELSO ST  ·  132/11 kV', 5, .5);
   block(0, 0, 10, 6); addSolid(-5, 0, -3, 5, 4, 3);
-  for (const [x, z] of [[-12, -3], [12, 3], [-11, 4.5], [11, -4.5]]) cover(w, x, z, 3, 1.1, 1.25);
+  for (const [x, z] of [[12, 3], [-11, 4.5], [11, -4.5]]) cover(w, x, z, 3, 1.1, 1.25);
 
   // Perimeter fence and the city beyond.
   for (const s of [-1, 1]) {

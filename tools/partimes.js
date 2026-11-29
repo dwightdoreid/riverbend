@@ -12,7 +12,7 @@ import { damageEnemy } from '../src/game/combat.js';
 import { damageProp } from '../src/game/props.js';
 import { canvas } from '../src/engine/render.js';
 import * as flow from '../src/game/flow.js';
-import { isClosed } from '../src/game/switching.js';
+import { programmeStep } from '../src/game/switching.js';
 
 const ID = new URLSearchParams(location.search).get('partimes');
 const frame = () => new Promise(r => requestAnimationFrame(r));
@@ -23,8 +23,6 @@ function hold(k, on) {
   if (!on && held.has(k)) { key('keyup', k); held.delete(k); }
 }
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-// Breaker order that solves a switching objective (from the mission's briefing rules).
-const SWITCH_ORDER = { m08: ['A', 'C', 'D', 'B'] };
 const STALL = 240;
 /** A point along the escort route at distance s (the vehicle sits at G.escort.s). */
 function escortPoint(s) {
@@ -89,7 +87,7 @@ async function run() {
   flow.selectMission(i); for (let k = 0; k < 3; k++) await frame();
   document.getElementById('startBtn').click(); for (let k = 0; k < 3; k++) await frame();
   const P = G.local, out = { id: ID, splits: [], kills: {}, killHp: 0, log: [], result: null, stall: null };
-  let gridAt = 0, swStep = 0, swStart = (SWITCH_ORDER[ID] ?? []).map(id => isClosed(id)), gridFor = -1, rawGoal = null, goalFree = null, path = null, pathGoal = null, pathAt = -99, lastObj = -1, lastProgress = 0, stuckPos = P.pos.clone(), stuckAt = 0, dodge = 0;
+  let gridAt = 0, gridFor = -1, rawGoal = null, goalFree = null, path = null, pathGoal = null, pathAt = -99, lastObj = -1, lastProgress = 0, stuckPos = P.pos.clone(), stuckAt = 0, dodge = 0;
 
   const kill = e => {
     if (e.dead) return;
@@ -126,15 +124,11 @@ async function run() {
 
     // Interactions the objective needs (objective holds, or 'use' props it points at).
     const it = P.interaction, ids = o ? objectiveTargets(o) : [];
-    let raw = objectivePosFor(P), breaker = null;
-    if (o?.type === 'switching') {
-      const order = SWITCH_ORDER[ID] ?? [];
-      while (swStep < order.length && isClosed(order[swStep]) !== swStart[swStep]) swStep++;
-      breaker = order[swStep] ?? null;
-      raw = breaker ? G.props[G.mission.switching.breakers[breaker].panel].pos : null;
-    }
+    // Switching objectives: the objective marker follows the switching programme (Operator).
+    let raw = objectivePosFor(P);
+    const swKey = o?.type === 'switching' ? programmeStep()?.key : null;
     if (o?.type === 'escort' && G.escort) raw = escortPoint(G.escort.s - 4.5);   // walk behind the vehicle, never in its way
-    const wanted = it && (it.type === 'objective' || (it.type === 'use' && ids.includes(it.obj?.id)) || (it.type === 'breaker' && it.obj === breaker));
+    const wanted = it && (it.type === 'objective' || (it.type === 'use' && ids.includes(it.obj?.id)) || (it.type === 'switch' && it.obj === swKey));
     hold('e', !!wanted);
 
     // Movement: follow a nav path to the free spot nearest the objective point (targets often sit
@@ -152,6 +146,10 @@ async function run() {
       if (G.elapsed - stuckAt > 2.5) { if (flat(stuckPos, P.pos) < .5) dodge = .6; stuckPos.copy(P.pos); stuckAt = G.elapsed; }
       dodge -= .05 * G.simSteps;
       hold('w', true); hold(Math.floor(G.elapsed) % 2 ? 'a' : 'd', dodge > 0); if (dodge <= 0) { hold('a', false); hold('d', false); }
+    } else if (raw && !wanted && flat(raw, P.pos) > .5) {
+      // At the parking spot but no prompt yet (small targets): step straight in toward the target.
+      P.yaw = Math.atan2(-(raw.x - P.pos.x), -(raw.z - P.pos.z)); P.pitch = 0;
+      hold('w', true); hold('a', false); hold('d', false);
     } else { hold('w', false); hold('a', false); hold('d', false); }
   }
   for (const k of [...held]) hold(k, false);
