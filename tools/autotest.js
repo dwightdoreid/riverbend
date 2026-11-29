@@ -1462,6 +1462,32 @@ async function phase5() {
   check('Operator: no cones, but sensor lights go yellow (suspicious) and red (engaged)', !watcher.cone && sus === 0xffd23a && hot === 0xff2a1a && watcher.g.userData.eyes[0].material.color.getHex() === base,
     [sus, hot].map(h => h.toString(16)).join(' '));
 
+  // Controller (a simulated standard-mapping gamepad).
+  const GP = await import('../src/gamepad.js');
+  const fake = { connected: true, buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0] };
+  Object.defineProperty(navigator, 'getGamepads', { value: () => [fake], configurable: true });
+  const press = async (i, f = 2) => { fake.buttons[i].pressed = true; fake.buttons[i].value = 1; await frames(f); fake.buttons[i].pressed = false; fake.buttons[i].value = 0; await frames(2); };
+  flow.selectMission(0); await frames(3);
+  await press(0);   // A: wakes the pad, focuses the first menu button
+  check('controller: connects and focuses the menu', GP.pad.active && document.activeElement?.id === 'startBtn', document.activeElement?.id);
+  await press(9); godMode(); await frames(3);   // Start: deploy
+  check('controller: Start deploys', S().status === 'playing');
+  const p0 = G.local.pos.clone(), y0 = G.local.yaw; G.local.yaw = 0;
+  fake.axes[1] = -1; await waitSim(.6); fake.axes[1] = 0; await frames(2);
+  check('controller: left stick moves', G.local.pos.distanceTo(p0) > 1, G.local.pos.distanceTo(p0).toFixed(2)); void y0;
+  const yaw1 = G.local.yaw; fake.axes[2] = 1; await frames(8); fake.axes[2] = 0; await frames(2);
+  check('controller: right stick looks', G.local.yaw < yaw1 - .05, (yaw1 - G.local.yaw).toFixed(2));
+  const shots = G.local.stats.shots; G.local.pitch = -.2; await press(7, 6);
+  check('controller: RT fires', G.local.stats.shots > shots, G.local.stats.shots - shots);
+  await press(1); check('controller: B crouches', G.local.crouched); await press(1);
+  const w0 = G.local.weapon; await press(3);
+  check('controller: Y switches weapon', G.local.weapon !== w0, w0 + ' -> ' + G.local.weapon);
+  fake.buttons[0].pressed = true; await frames(2); const using = G.local.input.use; fake.buttons[0].pressed = false; await frames(2);
+  check('controller: A holds interact', using);
+  await press(9); check('controller: Start pauses', S().status === 'paused');
+  await press(9); check('controller: Start resumes', S().status === 'playing', S().status);
+  delete navigator.getGamepads; GP.pad.active = false; await frames(2);
+
   // Ending vote (mission 20's choice), with a stand-in teammate.
   flow.selectMission(19); await frames(3); await click('startBtn'); godMode(); await frames(3);
   const mate = Pl.createPlayer({ id: 7, name: 'Wren' }); mate.pos.set(30, 0, 30); G.players.push(mate);
@@ -1485,6 +1511,71 @@ async function phase5() {
 }
 const WEAPON_SHORT = k => ({ rifle: 'RIFLE', pistol: 'PISTOL', shotgun: 'SHOTGUN', dmr: 'DMR', spistol: 'P12-S', launcher: 'LR-40', arc: 'ARC' })[k] ?? k.toUpperCase();
 
+async function phase6() {
+  const flow = await import('../src/game/flow.js'), Pr = await import('../src/game/progress.js'), SW = await import('../src/game/switching.js');
+  const { ALL, CAMPAIGN } = await import('../src/missions/index.js');
+  const sub = () => document.getElementById('objectiveSub').textContent;
+  const at = (prop, part = 'handle') => { const q = G.props[prop][part === 'lock' ? 'lockAt' : part === 'test' ? 'pos' : 'handle']; teleport(q.x, q.z, 0); };
+  Pr.resetProgress();
+  flow.selectMission(0); await frames(3);
+  check('Special Ops hidden until the campaign is done', !document.getElementById('specialBtn'));
+  Pr.unlockAll(21); flow.selectMission(0); await frames(3);
+  check('...and shown after mission 20', !!document.getElementById('specialBtn'));
+  await click('specialBtn');
+  check('Special Ops list: Operations and Squad Ops', !!document.querySelector('[data-mission="ops01"]') && /SQUAD OPS/.test(document.getElementById('missionList').textContent));
+  document.querySelector('[data-mission="ops01"]').click(); await frames(3);
+  check('OP-1 briefing', S().status === 'briefing' && S().mission === 'ops01' && G.missionIndex === ALL.indexOf(ALL.find(m => m.id === 'ops01')));
+  await click('startBtn'); godMode(); await frames(3);
+  const V = (x, z) => new THREE.Vector3(x, 0, z);
+  check('OP-1: Feeder A dead, programme starts at SW1', !SW.nodeLive('s1') && !SW.nodeLive('s2') && !SW.nodeLive('s3') && /Step 1\/11 · Open SW1/.test(sub()), sub());
+  await waitSim(Math.max(0, G.protectUntil - G.elapsed) + .2);
+  // Closing onto the fault trips straight back.
+  let dmg0 = G.local.stats.damage; at('cbA'); await holdE(1.6);
+  check('closing CB-A onto the faulted section trips it back open', !SW.isClosed('CB-A') && G.local.stats.damage - dmg0 >= 30 && G.messages.some(m => /FAULT/.test(m.text)), 'dmg ' + (G.local.stats.damage - dmg0));
+  dmg0 = G.local.stats.damage; at('nop'); await holdE(1.6);
+  check('...and so does the NOP from Feeder B', !SW.isClosed('NOP') && G.local.stats.damage - dmg0 >= 30);
+  // The programme.
+  for (const [prop, part, t] of [['sw1', 'handle', 2.4], ['sw1', 'lock', 1.4], ['sw2', 'handle', 2.4], ['sw2', 'lock', 1.4], ['tp2', 'test', 2], ['es2a', 'handle', 2.2], ['es2a', 'lock', 1.4], ['es2b', 'handle', 2.2], ['es2b', 'lock', 1.4]]) { at(prop, part); await holdE(t); }
+  check('Section 2 isolated, proven dead, earthed and locked at both ends', SW.isLocked('SW1') && SW.isLocked('SW2') && SW.isLocked('ES-2A') && SW.isLocked('ES-2B') && SW.nodeEarthed('s2'), [SW.isLocked('SW1'), SW.isLocked('SW2'), SW.isLocked('ES-2A'), SW.isLocked('ES-2B')].join());
+  at('cbA'); await holdE(1.6);
+  check('CB-A restores Section 1 (west lane live)', SW.nodeLive('s1') && liveAt(V(-25, 0)) && !SW.nodeLive('s2'));
+  at('nop'); await holdE(1.6); await waitSim(.4);
+  check('the NOP back-feeds Section 3 -> operation switched + checkpoint', SW.nodeLive('s3') && S().objective === 1 && G.checkpoint?.name === 'Sections restored', S().objective);
+  check('a wave between each stage', ['sw1-locked', 'sw2-locked', 's2-proven', 's2-earthed', 's1-live'].every(w => G.fired.has(w)));
+  const unlocked = Pr.unlockedCount();
+  G.objState.hold = 29.7; teleport(0, 28); await waitSim(3);
+  check('hold for the crew -> operation complete (no campaign unlock, no next mission)', S().status === 'won' && Pr.unlockedCount() === unlocked && !document.getElementById('nextBtn') && Pr.bestTime('ops01') !== null, S().status);
+  // Squad Ops are co-op only: no deploy in solo.
+  flow.selectMission(ALL.findIndex(m => m.id === 'sq01')); await frames(3);
+  check('Squad Op briefing: deploy locked in solo', S().mission === 'sq01' && document.getElementById('startBtn')?.disabled && /2\+ players/.test(document.getElementById('startBtn').textContent), document.getElementById('startBtn')?.textContent);
+  flow.deploy(); await frames(2);
+  check('...and deploy() refuses without a squad', S().status === 'briefing');
+  // Custom missions: checked on import, listed, playable, removable.
+  const Cu = await import('../src/game/custom.js'), Mn = await import('../src/ui/menu.js');
+  const sample = await (await fetch('docs/custom-missions/sample_mission.json')).text();
+  check('custom: the sample mission checks clean', !Cu.checkCustom(sample).errors, (Cu.checkCustom(sample).errors ?? []).join(' | '));
+  const bad = JSON.parse(sample); bad.level = 'moonbase'; bad.objectives[0].targets.push('nope'); bad.enemies.push({ type: 'core', at: [0, 0] });
+  const be = Cu.checkCustom(JSON.stringify(bad)).errors ?? [];
+  check('custom: problems come back as readable errors', be.some(e => /level: unknown level "moonbase"/.test(e)) && be.some(e => /no prop "nope"/.test(e)) && be.some(e => /enemies\[4\]\.type/.test(e)) && /Not valid JSON/.test(Cu.checkCustom('{oops').errors?.[0] ?? ''), be.slice(0, 3).join(' | '));
+  flow.selectMission(0); await frames(3); await click('specialBtn');
+  Mn.importCustomText(JSON.stringify(bad)); await frames(1);
+  check('custom: a bad file shows its errors under the import button', /That mission has problems/.test(document.getElementById('importErrors')?.textContent ?? ''));
+  check('custom: importing the sample adds it to the list', !Mn.importCustomText(sample).errors && ALL.some(m => m.id === 'cu-night-shift'));
+  await click('specialBtn'); await click('specialBtn');
+  document.querySelector('[data-mission="cu-night-shift"]').click(); await frames(3);
+  check('custom: briefing', S().mission === 'cu-night-shift' && /Custom mission/.test(document.getElementById('menuEyebrow').textContent), document.getElementById('menuEyebrow').textContent);
+  await click('startBtn'); godMode(); await frames(3);
+  for (const e of G.enemies) { e.dead = true; e.g.visible = false; }
+  for (const id of ['driveA', 'driveB', 'driveC']) { const q = G.props[id].pos; teleport(q.x, q.z + 1.6, 0); await holdE(2.3); }
+  check('custom: collect objective done (all three drives)', S().objective === 1 && G.checkpoint?.name === 'Drives collected', S().objective + ' ' + G.objState.collected.size);
+  teleport(0, 34); G.objState.hold = 29.5; await waitSim(3.5);
+  check('custom: hold the gate -> mission won', S().status === 'won', S().status);
+  Cu.removeCustom('cu-night-shift'); flow.selectMission(0); await frames(3); await click('specialBtn');
+  check('custom: removed from the list', !document.querySelector('[data-mission="cu-night-shift"]'));
+  flow.selectMission(0); await frames(3); await click('startBtn'); await frames(3);   // leave a mission running for the final mouse check
+  void CAMPAIGN;
+}
+
 async function run() {
   G.simSteps = 6;
   try { localStorage.removeItem('riverbend.progress.v1'); } catch { /* ignore */ }
@@ -1492,7 +1583,7 @@ async function run() {
   document.getElementById('quality').dispatchEvent(new Event('change'));
   if (ONLY === 'spawns') { await spawnSafety(); }
   else if (ONLY) {
-    const fns = { m03: mission03, m04: mission04, m05: mission05, m06: mission06, m07: mission07, m08: mission08, m09: mission09, m10: mission10, m11: mission11, m12: mission12, m13: mission13, m14: mission14, m15: mission15, m16: mission16, m17: mission17, m18: mission18, m19: mission19, m20: mission20, p4a: phase4a, p4b: phase4b, p4c: phase4c, p4d: phase4d, p5: phase5 };
+    const fns = { m03: mission03, m04: mission04, m05: mission05, m06: mission06, m07: mission07, m08: mission08, m09: mission09, m10: mission10, m11: mission11, m12: mission12, m13: mission13, m14: mission14, m15: mission15, m16: mission16, m17: mission17, m18: mission18, m19: mission19, m20: mission20, p4a: phase4a, p4b: phase4b, p4c: phase4c, p4d: phase4d, p5: phase5, p6: phase6 };
     await fns[ONLY]();
   }
   if (ONLY) {
@@ -1528,6 +1619,7 @@ async function run() {
   await phase4c();
   await phase4d();
   await phase5();
+  await phase6();
 
   // Leave the game running for the CDP real-mouse check in smoke_test.py.
   if (S().status !== 'playing') await click(document.getElementById('replayBtn') ? 'replayBtn' : 'restartBtn');

@@ -1,4 +1,5 @@
 // Campaign order. New missions are added here; see docs/CAMPAIGN.md for the full plan.
+// Special Ops (after the campaign) follow in SPECIAL; ALL is what mission indices refer to.
 import m01 from './m01_recovery.js';
 import m02 from './m02_lights_out.js';
 import m03 from './m03_switchback.js';
@@ -19,5 +20,12 @@ import m17 from './m17_heat_sink.js';
 import m18 from './m18_redundancy.js';
 import m19 from './m19_synchronize.js';
 import m20 from './m20_blackstart.js';
+import ops01 from './ops01_open_point.js';
+import sq01 from './sq01_dual_control.js';
 
 export const CAMPAIGN = [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20];
+
+/** Special Ops: standalone missions unlocked by finishing the campaign. special: 'ops' (solo or co-op) or 'squad' (co-op only, 2+ players). */
+export const SPECIAL = [ops01, sq01];
+/** Every mission; G.missionIndex (and co-op's mission index) refer to this list. */
+export const ALL = [...CAMPAIGN, ...SPECIAL];

@@ -14,6 +14,7 @@ import { runEvents } from './mission.js';
 
 const emissive = (color, intensity = 1) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, roughness: .5 });
 
+export const propTypeNames = () => Object.keys(PROP_TYPES);
 const PROP_TYPES = {
   terminal(parent, def) {
     const [x, z] = def.at, root = new THREE.Group(); parent.add(root);
@@ -394,6 +395,22 @@ const PROP_TYPES = {
         if (kind === 'earth') blades[0].rotation.x = closed ? -.24 : 1.25;
         lock.visible = tag.visible = s === 'locked';
       },
+      update() {},
+    };
+  },
+
+  // Two-key panel (Squad Ops): a pedestal console with a key switch. Styles 'idle', 'held' (someone
+  // is turning it, amber), 'turned' (done, green). See the 'twokey' objective in mission.js.
+  keypanel(parent, def) {
+    const [x, z] = def.at, root = new THREE.Group(); parent.add(root);
+    box(root, x, .55, z, .9, 1.1, .7, 'edge'); box(root, x, 1.15, z, 1, .12, .8, 'dark');
+    const lamps = { idle: emissive(0x7f98a3, .5), held: emissive(0xf3ba65, 2.2), turned: emissive(0x5ce08a, 2.2) };
+    const key = box(root, x, 1.3, z + .1, .08, .22, .08, 'amber'), lamp = box(root, x + .3, 1.24, z + .1, .14, .06, .14, lamps.idle);
+    sign(root, x, 2.1, z, def.label ?? 'KEY', 1.4, .36);
+    block(x, z, .9, .7); addSolid(x - .45, 0, z - .35, x + .45, 1.2, z + .35);
+    return {
+      root, def, pos: new THREE.Vector3(x, 1.2, z),
+      setStyle(s) { lamp.material = lamps[s] ?? lamps.idle; key.rotation.z = s === 'turned' ? -Math.PI / 2 : s === 'held' ? -.5 : 0; },
       update() {},
     };
   },
@@ -792,7 +809,7 @@ const PROP_TYPES = {
   },
 };
 
-const DEFAULT_STYLE = { terminal: 'amber', extraction: 'idle', survivor: 'present', panel: 'off', floodlight: 'off', truck: 'present', barricade: 'present', generator: 'running', door: 'closed', train: 'present', drive: 'present', payphone: 'idle', marker: 'idle', cable: 'live', mimic: 'idle', lever: 'normal', turbine: 'braked', relay: 'idle', beacon: 'on', battery: 'parked', camera: 'on', switchgear: 'open', testpoint: 'idle', logfragment: 'new', gasTurbine: 'cold', vent: 'active', valve: 'closed', heatZone: 'on', mirrorNode: 'copying', controlPoint: 'neutral' };
+const DEFAULT_STYLE = { terminal: 'amber', extraction: 'idle', survivor: 'present', panel: 'off', floodlight: 'off', truck: 'present', barricade: 'present', generator: 'running', door: 'closed', train: 'present', drive: 'present', payphone: 'idle', marker: 'idle', cable: 'live', mimic: 'idle', lever: 'normal', turbine: 'braked', relay: 'idle', beacon: 'on', battery: 'parked', camera: 'on', switchgear: 'open', testpoint: 'idle', logfragment: 'new', keypanel: 'idle', gasTurbine: 'cold', vent: 'active', valve: 'closed', heatZone: 'on', mirrorNode: 'copying', controlPoint: 'neutral' };
 
 export function spawnProps(defs) {
   G.props = {};

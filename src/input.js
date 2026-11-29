@@ -10,6 +10,7 @@ import { deployTurret } from './game/turrets.js';
 import { pause } from './game/flow.js';
 import { say } from './ui/hud.js';
 import { ping } from './game/ping.js';
+import { pad } from './gamepad.js';
 
 const keys = new Set();
 export const settings = { sensitivity: 1 };
@@ -20,10 +21,12 @@ const me = () => G.local;
 
 export function sampleInput() {
   const i = me().input;
-  i.forward = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-  i.side = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-  i.sprint = keys.has('shift');
-  i.use = keys.has('e');
+  const clamp1 = v => Math.max(-1, Math.min(1, v));
+  i.forward = clamp1((keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0) + pad.forward);
+  i.side = clamp1((keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + pad.side);
+  i.sprint = keys.has('shift') || pad.sprint;
+  i.use = keys.has('e') || pad.use;
+  pad.sensitivity = settings.sensitivity;
 }
 
 export function clearInput() {
@@ -34,7 +37,7 @@ export function clearInput() {
 }
 
 export function requestMouse() {
-  if (coarse) return;
+  if (coarse || pad.active) return;   // touch and controller players don't need the mouse
   try {
     const r = canvas.requestPointerLock?.();
     if (r?.catch) r.catch(() => { say('Right-drag to look. Q toggles aim.', 5); $('tapResume').style.display = 'block'; });

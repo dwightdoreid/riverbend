@@ -112,7 +112,7 @@ function updateMeter(dt) {
   meter.t += dt; meter.n++;
   if (meter.t < .5) return;
   const [preset, scale] = LADDER[rung], info = renderer.info.render;
-  meter.el.textContent = Math.round(meter.n / meter.t) + ' fps · ' + (meter.t / meter.n * 1000).toFixed(1) + ' ms · ' + preset + ' ' + Math.round(scale * 100) + '% · ' + info.calls + ' calls' + (mode === 'auto' ? '' : ' (fixed)');
+  meter.el.textContent = Math.round(meter.n / meter.t) + ' fps · ' + (meter.t / meter.n * 1000).toFixed(1) + ' ms · ' + preset + ' ' + Math.round(scale * 100) + '% · ' + info.calls + ' calls' + (mode === 'auto' ? '' : ' (fixed)') + (G.local && G.status !== 'briefing' ? ' · x ' + G.local.pos.x.toFixed(1) + ' z ' + G.local.pos.z.toFixed(1) : '');
   meter.t = meter.n = 0;
 }
 

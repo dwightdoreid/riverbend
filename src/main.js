@@ -26,6 +26,8 @@ import { updateSoundtrack } from './game/soundtrack.js';
 import { isClient, netTick, interpolate, updateRemotePlayers } from './net/net.js';
 import { setupInput, sampleInput, settings } from './input.js';
 import { updatePings } from './game/ping.js';
+import { pollGamepad, pad } from './gamepad.js';
+import { loadStoredCustom } from './game/custom.js';
 import { setupGraphics, updateGraphics } from './game/graphics.js';
 
 fetch('vendor/LICENSE-three.txt').then(r => r.text()).then(t => { $('license').textContent = t; }).catch(() => {});
@@ -40,11 +42,15 @@ selectMission(0);
 $('pauseBtn').onclick = pause;
 $('controlsBtn').onclick = () => { $('menuControls').style.display = $('menuControls').style.display === 'block' ? 'none' : 'block'; };
 $('sensitivity').oninput = e => { settings.sensitivity = +e.target.value; };
+try { pad.invertY = localStorage.getItem('riverbend.invertY') === '1'; } catch { /* default */ }
+$('invertY').checked = pad.invertY;
+$('invertY').onchange = e => { pad.invertY = e.target.checked; try { localStorage.setItem('riverbend.invertY', pad.invertY ? '1' : '0'); } catch { /* not saved */ } };
 $('volume').value = volumes().master; $('musicVolume').value = volumes().music;
 $('volume').oninput = e => setVolume(+e.target.value);
 $('musicVolume').oninput = e => setMusicVolume(+e.target.value);
 document.addEventListener('click', e => { if (e.target.closest?.('#screen button')) sound('click'); });   // menu feedback
 setupGraphics();
+loadStoredCustom();
 setupVfx();
 setupInput();
 setupCoopPanel();
@@ -103,6 +109,7 @@ let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
   const raw = (now - last) / 1000, dt = Math.min(raw, .05); last = now;
+  pollGamepad(dt);
   updateGraphics(raw);
   updateSoundtrack(dt);   // music and ambience follow every state (menus, play, scorecard)
   updateVfx(dt);

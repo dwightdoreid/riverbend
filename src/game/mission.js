@@ -184,6 +184,7 @@ export function objectiveTargets(o = currentObjective()) {
   if (!o) return [];
   if (o.type === 'collect' || o.type === 'destroy') return o.targets.filter(t => !G.objState.collected.has(t));
   if (o.type === 'vote') return Object.keys(o.options);
+  if (o.type === 'twokey') return G.objState.keyDone ? [] : [...o.pair];
   if (o.type === 'capture' || o.type === 'sync') { const ids = syncPoints().filter(p => p.style !== 'held').map(p => p.id); return ids.length ? ids : syncPoints().map(p => p.id); }
   if (o.type === 'uplink') { const down = o.targets.filter(t => G.props[t].style !== (o.onlineStyle ?? 'online')); return down.length ? down : o.targets; }
   return o.target ? [o.target] : [];
@@ -217,6 +218,11 @@ export function objectiveText() {
   if (o.type === 'capture') sub = (o.sub ? o.sub + ' · ' : '') + pts();
   if (o.type === 'sync' && G.grid) sub = 'Sync ' + Math.floor(Math.min(1, G.objState.hold / o.time) * 100) + '% · ' + G.grid.f.toFixed(2) + ' Hz · ' + pts();
   if (o.watch && G.props[o.watch]) { const q = G.props[o.watch]; sub += ' · ' + (q.label ?? q.id) + ' ' + (q.cap >= .99 ? 'SECURE' : Math.round((1 - q.cap) / 2 * 100) + '% OVERRIDDEN'); }
+  if (o.type === 'twokey') {
+    const [a, b] = o.pair.map(id => G.props[id]?.style);
+    sub = (o.sub ? o.sub + ' · ' : '') + 'Keys ' + Math.floor(Math.min(1, G.objState.hold / (o.time ?? 3)) * 100) + '%'
+      + (a === 'held' && b === 'held' ? '' : a === 'held' || b === 'held' ? ' · waiting for the other key' : '');
+  }
   if (o.type === 'vote' && G.players.length > 1) {
     const v = G.objState.votes ?? {}, n = Object.keys(v).length, waiting = G.players.filter(isActive).length - n;
     const tally = Object.entries(o.options).map(([id, opt]) => opt.label + ' ' + Object.values(v).filter(x => x === id).length).join(' · ');
@@ -312,6 +318,18 @@ export function updateObjective(dt) {
       if (n >= total) { completeObjective(alive[0] ?? G.local); return; }
       updateHUD();
     }
+  } else if (o.type === 'twokey') {
+    // Two-key operation (Squad Ops): two different players hold E at the pair's two panels at the
+    // same time for o.time seconds. Let go and the turn unwinds.
+    const holders = o.pair.map(id => alive.filter(p => p.input.use && p.interaction?.type === 'key' && p.interaction.obj === id).map(p => p.id));
+    const both = holders[0].some(x => holders[1].some(y => y !== x));
+    G.objState.hold = both ? G.objState.hold + dt : Math.max(0, G.objState.hold - dt * 2);
+    o.pair.forEach((id, k) => { const want = holders[k].length ? 'held' : 'idle'; if (G.props[id].style !== want) G.props[id].setStyle(want); });
+    if (G.objState.hold >= (o.time ?? 3)) {
+      for (const id of o.pair) G.props[id].setStyle('turned');
+      G.objState.keyDone = true;
+      completeObjective(alive[0] ?? G.local);
+    }
   } else if (o.type === 'vote') {
     // Ending vote: decided when every active player has voted, or `window` seconds after the
     // first vote. Majority wins; a tie goes to the option that got the first vote.
@@ -342,6 +360,9 @@ export function updateObjective(dt) {
 // ---------------------------------------------------------------- events & triggers
 
 /** Mission script verbs. Missions use these as { do: 'verb', ...args }. */
+/** Event verbs and trigger conditions, by name (custom missions are checked against these). */
+export const eventNames = () => Object.keys(EVENTS);
+export const conditionNames = () => Object.keys(CONDITIONS);
 const EVENTS = {
   say: ev => { say(ev.text, ev.time ?? 3); fxAll({ t: 'say', text: ev.text, time: ev.time ?? 3 }); },
   feed: ev => feed(ev.text),
@@ -519,6 +540,14 @@ function interactionCandidate(p) {
   // Optional actions on props (def.use: { action, time, events }), e.g. looping the cameras.
   for (const q of Object.values(G.props)) {
     if (q.use && !q.used && flat(q.pos, p.pos) < (q.use.reach ?? 2.4)) return { type: 'use', obj: q, name: q.use.action, time: q.use.time ?? 2 };
+  }
+  // Two-key panels: hold E to turn your key; it only goes when someone holds the other one too.
+  if (o?.type === 'twokey' && !G.objState.keyDone) {
+    for (const id of o.pair) {
+      if (flat(p.pos, posOf(id)) >= (o.reach ?? 2.2)) continue;
+      const other = G.props[o.pair.find(x => x !== id)];
+      return { type: 'key', obj: id, name: 'Hold to turn the key' + (other?.style === 'held' ? ' · partner ready' : ' · needs a second player'), time: 1e9 };
+    }
   }
   // Ending vote: each player votes at a console (and can change their mind until it's decided).
   if (o?.type === 'vote' && !G.objState.decided) {

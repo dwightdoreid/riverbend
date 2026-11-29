@@ -164,3 +164,4 @@ There are 13 environments, and some are reused with different lighting or layout
    - Done: 4d, performance: Auto graphics with a frame-rate safety net (resolution, then preset), saved setting, `?fps=1` readout.
    - 4e balancing: measured par times (autopilot), mission 15 stealth rework, enemy pathfinding fix, mission 8 switching rework. Next: difficulty tuning from playtests.
 6. **Done: Phase 5, squad features:** damage direction indicators, loadout choice (unlocked guns), co-op ping, LODESTAR log fragments, ending vote.
+7. **Done: Phase 6, beyond the campaign:** controller support; Special Ops (unlocked by finishing the campaign): Operations (OP-1 Open Point, a switching job), Squad Ops (SQ-1 Dual Control, co-op two-key), and custom JSON missions. The campaign stays fully solo-playable.

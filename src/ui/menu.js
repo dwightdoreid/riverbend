@@ -2,7 +2,7 @@
 import { $ } from '../engine/dom.js';
 import { G } from '../game/state.js';
 import { timeText, resetHUD } from './hud.js';
-import { CAMPAIGN } from '../missions/index.js';
+import { CAMPAIGN, SPECIAL, ALL } from '../missions/index.js';
 import { unlockedCount, bestTime, medalsFor } from '../game/progress.js';
 import { DIFFICULTIES, diff, setDifficulty } from '../game/difficulty.js';
 import { MEDALS, parFor } from '../game/medals.js';
@@ -11,7 +11,8 @@ import { net, isHost, isClient, inCoop, hostGame, joinGame, leave, onNetChange, 
 import { chosenLoadout, cycleSlot, fixedSlots, unlockedGuns } from '../game/loadout.js';
 import { LOGS } from '../missions/logs.js';
 import { LOG_COUNT, logTitle } from '../game/logs.js';
-import { logsFound } from '../game/progress.js';
+import { logsFound, specialUnlocked } from '../game/progress.js';
+import { registerCustom, removeCustom } from '../game/custom.js';
 import { WEAPONS } from '../game/weapons.js';
 
 const transportKind = new URLSearchParams(location.search).get('net') === 'local' ? 'local' : 'peer';
@@ -40,6 +41,53 @@ function buttons(list) {
 }
 
 const missionsButton = () => !isClient() && { label: 'Missions', id: 'missionsBtn', onClick: () => toggleMissionList() };
+const specialButton = () => !isClient() && specialUnlocked() && { label: 'Special Ops', id: 'specialBtn', onClick: () => toggleSpecial() };
+// Special Ops: Operations (solo or co-op) and Squad Ops (co-op only), unlocked after the campaign.
+function toggleSpecial() {
+  const list = $('missionList');
+  $('coopPanel').classList.add('hidden');
+  if (!list.classList.contains('hidden') && list.dataset.view === 'special') { list.classList.add('hidden'); $('briefing').classList.toggle('hidden', G.status !== 'briefing'); return; }
+  list.dataset.view = 'special'; list.innerHTML = '';
+  const section = (title, note, kind) => {
+    const head = document.createElement('div'); head.className = 'list-head'; head.innerHTML = '<strong>' + title + '</strong>' + note; list.append(head);
+    const ms = SPECIAL.filter(m => m.special === kind);
+    if (!ms.length) { const none = document.createElement('div'); none.className = 'list-note'; none.textContent = kind === 'custom' ? 'No custom missions yet. Import a mission file below.' : 'Coming soon.'; list.append(none); }
+    for (const m of ms) {
+      const i = ALL.indexOf(m), best = bestTime(m.id), el = document.createElement('button');
+      el.className = 'mission-card' + (i === G.missionIndex ? ' current' : ''); el.dataset.mission = m.id;
+      el.innerHTML = '<strong>' + m.number + ' / ' + m.codename + '</strong>' + m.title
+        + '<small>' + (best !== null ? 'Best ' + timeText(best) : kind === 'squad' ? 'Co-op · 2+ players' : 'Not completed') + '</small>'
+        + '<small class="pips">' + MEDALS.map(d => medalsFor(m.id).includes(d.id) ? '◆' : '◇').join('') + '</small>';
+      el.onclick = () => selectMission(i);
+      if (kind === 'custom') {
+        const del = document.createElement('span'); del.className = 'card-del'; del.textContent = '✕'; del.title = 'Remove this custom mission';
+        del.onclick = e => { e.stopPropagation(); removeCustom(m.id); list.classList.add('hidden'); toggleSpecial(); };
+        el.append(del);
+      }
+      list.append(el);
+    }
+  };
+  section('OPERATIONS', ' · solo or co-op', 'ops');
+  section('SQUAD OPS', ' · co-op only, 2–4 players', 'squad');
+  section('CUSTOM', ' · imported mission files (docs/CUSTOM_MISSIONS.md)', 'custom');
+  // Import: pick a .json file; errors are listed under the button.
+  const row = document.createElement('div'); row.className = 'custom-row';
+  row.innerHTML = '<button id="importBtn">Import mission file</button><a href="docs/custom-missions/sample_mission.json" download>Sample mission</a><input id="importFile" type="file" accept=".json,application/json" hidden><div id="importErrors" class="import-errors"></div>';
+  list.append(row);
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = async e => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const r = importCustomText(await f.text());
+    if (!r.errors) { list.classList.add('hidden'); toggleSpecial(); }
+  };
+  list.classList.remove('hidden'); $('briefing').classList.add('hidden'); $('scorecard').classList.add('hidden');
+}
+/** Imports a custom mission from JSON text: lists errors under the import button, or adds it. */
+export function importCustomText(text) {
+  const r = registerCustom(text), box = $('importErrors');
+  if (box) box.innerHTML = r.errors ? '<strong>That mission has problems:</strong><ul>' + r.errors.slice(0, 12).map(e => '<li>' + e.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]) + '</li>').join('') + '</ul>' + (r.errors.length > 12 ? '…and ' + (r.errors.length - 12) + ' more' : '') : '';
+  return r;
+}
 const logsButton = () => !isClient() && logsFound().length > 0 && { label: 'Logs (' + logsFound().length + '/' + LOG_COUNT + ')', id: 'logsBtn', onClick: () => toggleLogs() };
 // The Logs panel: every LODESTAR log found so far, in mission order.
 function toggleLogs() {
@@ -103,8 +151,10 @@ export function showBriefing(m) {
   if ($('coopPanel').classList.contains('hidden')) $('briefing').classList.remove('hidden');
   $('scorecard').classList.add('hidden');
   lastMenu = () => buttons([
-    isClient() ? waitingButton : { label: isHost() ? 'Deploy squad (' + net.roster.length + ')' : (b.deploy ?? 'Deploy'), primary: true, onClick: deploy },
-    missionsButton(), logsButton(), coopButton(),
+    isClient() ? waitingButton
+      : m.special === 'squad' && !(isHost() && net.roster.length >= 2) ? { label: 'Squad Op: host a co-op game (2+ players)', primary: true, disabled: true, id: 'startBtn' }
+      : { label: isHost() ? 'Deploy squad (' + net.roster.length + ')' : (b.deploy ?? 'Deploy'), primary: true, onClick: deploy },
+    missionsButton(), specialButton(), logsButton(), coopButton(),
   ]);
   lastMenu();
 }

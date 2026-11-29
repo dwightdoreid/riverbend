@@ -17,6 +17,8 @@ let progress = load();
 
 function save() { try { localStorage.setItem(KEY, JSON.stringify(progress)); } catch { /* not persisted */ } }
 
+/** Special Ops open once the whole campaign (20 missions) is done. */
+export const specialUnlocked = () => unlockedCount() > 20;
 export const unlockedCount = () => DEV_UNLOCK_ALL && !AUTOTEST ? Infinity : progress.unlocked;
 export const bestTime = id => progress.best[id]?.time ?? null;
 
@@ -31,12 +33,15 @@ export function recordWin(index, missionId, time, medals = []) {
   progress.medals ??= {};
   const had = progress.medals[missionId] ?? [], fresh = medals.filter(m => !had.includes(m));
   progress.medals[missionId] = [...had, ...fresh];
-  progress.unlocked = Math.max(progress.unlocked, index + 2);
+  if (index < 20) progress.unlocked = Math.max(progress.unlocked, index + 2);   // campaign missions unlock the next; Special Ops don't
   const prev = progress.best[missionId]?.time;
   if (prev === undefined || time < prev) progress.best[missionId] = { time };
   save();
   return fresh;
 }
+
+/** For testing: forget all progress (saved and in memory). */
+export function resetProgress() { progress = { unlocked: 1, best: {}, medals: {}, logs: [] }; save(); }
 
 /** For testing and for a future "unlock all" option. */
 export function unlockAll(n) { progress.unlocked = Math.max(progress.unlocked, n); save(); }

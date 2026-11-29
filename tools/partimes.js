@@ -5,7 +5,7 @@
 // dead) is removed instantly and counted, so par_times.py can add a fight allowance per kill.
 // Writes a JSON report into <pre id="partimes-result"> and sets document.title to PARTIMES DONE.
 import { G } from '../src/game/state.js';
-import { CAMPAIGN } from '../src/missions/index.js';
+import { ALL } from '../src/missions/index.js';
 import { world, moveBlocked } from '../src/game/world.js';
 import { objectivePosFor, currentObjective, objectiveTargets } from '../src/game/mission.js';
 import { damageEnemy } from '../src/game/combat.js';
@@ -81,7 +81,7 @@ function findPath(from, to) {
 }
 
 async function run() {
-  const i = CAMPAIGN.findIndex(m => m.id === ID);
+  const i = ALL.findIndex(m => m.id === ID);
   const q = document.getElementById('quality'); q.value = 'low'; q.dispatchEvent(new Event('change'));
   G.simSteps = 4;
   flow.selectMission(i); for (let k = 0; k < 3; k++) await frame();

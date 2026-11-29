@@ -9,7 +9,7 @@ import { recordWin } from './progress.js';
 import { say } from '../ui/hud.js';
 import { showPlaying, showPause, showFinish, showBriefing } from '../ui/menu.js';
 import { requestMouse, releaseMouse, clearInput } from '../input.js';
-import { CAMPAIGN } from '../missions/index.js';
+import { CAMPAIGN, ALL } from '../missions/index.js';
 import { net, isHost, isClient, inCoop, activateRoster, sendStart, broadcastBrief, broadcastFinish, resetNetVisuals } from '../net/net.js';
 
 function enterPlay(fresh) {
@@ -23,6 +23,7 @@ function enterPlay(fresh) {
 /** Start the selected mission from the beginning (host/solo). */
 export function deploy() {
   if (isClient()) return;
+  if (G.mission.special === 'squad' && !(isHost() && net.roster.length >= 2)) return;   // Squad Ops need a squad
   if (isHost()) activateRoster();
   prepareMission(G.mission); resetNetVisuals();
   if (isHost()) sendStart(true);
@@ -65,25 +66,25 @@ export function finish(won) {
 export function selectMission(i) {
   if (isClient()) return;
   G.missionIndex = i;
-  prepareMission(CAMPAIGN[i]);
+  prepareMission(ALL[i]);
   G.status = 'briefing'; G.menuOrbit = 0; G.overlay = false;
   showBriefing(G.mission);
   if (isHost()) broadcastBrief();
 }
-export const hasNextMission = () => G.missionIndex + 1 < CAMPAIGN.length;
+export const hasNextMission = () => G.missionIndex + 1 < CAMPAIGN.length;   // campaign only; Special Ops stand alone
 export function nextMission() { if (hasNextMission()) selectMission(G.missionIndex + 1); }
 
 // Client side: follow the host.
 net.hooks.onBrief = mi => {
   G.missionIndex = mi;
-  prepareMission(CAMPAIGN[mi]);
+  prepareMission(ALL[mi]);
   G.status = 'briefing'; G.overlay = false;
   clearInput(); releaseMouse();
   showBriefing(G.mission);
 };
 net.hooks.onStart = (mi, checkpoint, fresh) => {
   G.missionIndex = mi;
-  prepareMission(CAMPAIGN[mi], checkpoint); resetNetVisuals();
+  prepareMission(ALL[mi], checkpoint); resetNetVisuals();
   enterPlay(fresh);
 };
 net.hooks.onFinish = won => {
@@ -95,5 +96,5 @@ net.hooks.onFinish = won => {
 net.hooks.onLeave = () => {
   const i = G.missionIndex;
   G.status = 'briefing';
-  selectMission(Math.min(i, CAMPAIGN.length - 1));
+  selectMission(Math.min(i, ALL.length - 1));
 };

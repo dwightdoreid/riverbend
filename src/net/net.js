@@ -25,6 +25,8 @@ import { say, feed, radio, showHit, showDamage } from '../ui/hud.js';
 import { openTransport, randomCode } from './transport.js';
 import { addPing, applyPing } from '../game/ping.js';
 import { applyLog } from '../game/logs.js';
+import { registerCustom } from '../game/custom.js';
+import { ALL } from '../missions/index.js';
 
 export const net = {
   role: 'solo',        // solo | host | client
@@ -123,7 +125,7 @@ function onClientConnected(conn) {
       net.peers.set(id, { conn, name, active: !midMission });
       net.roster.push({ id, name, active: !midMission });
       if (!midMission) syncPlayersToRoster();
-      conn.send({ t: 'welcome', id, mi: G.missionIndex, midMission, roster: net.roster });
+      conn.send({ t: 'welcome', id, mi: G.missionIndex, midMission, roster: net.roster, ...customOf() });
       broadcast({ t: 'roster', roster: net.roster });
       feed(name + (midMission ? ' joined · drops in at the next checkpoint' : ' joined'));
       changed();
@@ -195,9 +197,11 @@ export function activateRoster() {
 }
 /** Host: tell clients to load the current mission and start (optionally from the checkpoint). */
 export function sendStart(fresh) {
-  broadcast({ t: 'start', mi: G.missionIndex, cp: fresh ? null : G.checkpoint, roster: net.roster, fresh, dif: G.difficulty });
+  broadcast({ t: 'start', mi: G.missionIndex, cp: fresh ? null : G.checkpoint, roster: net.roster, fresh, dif: G.difficulty, ...customOf() });
 }
-export function broadcastBrief() { broadcast({ t: 'brief', mi: G.missionIndex, roster: net.roster, dif: G.difficulty }); }
+export function broadcastBrief() { broadcast({ t: 'brief', mi: G.missionIndex, roster: net.roster, dif: G.difficulty, ...customOf() }); }
+/** A custom mission travels with the briefing, so clients don't need the file. */
+const customOf = () => G.mission?.custom ? { cm: G.mission.source, mid: G.mission.id } : { mid: G.mission?.id };
 export function broadcastFinish(won) { flush(); broadcast({ t: 'finish', won, ending: G.ending ?? null }); }
 
 /** Host: players waiting to drop in join when a checkpoint is reached. */
@@ -213,7 +217,7 @@ export function onCheckpoint() {
   for (const [id, peer] of waiting) {
     const p = G.players.find(q => q.id === id), spot = freePoint(anchor.pos.x + 1.5, anchor.pos.z + 1.5);
     p.pos.copy(spot); p.netPos = spot.clone(); p.alive = true; p.downed = false; p.health = 100;
-    peer.conn.send({ t: 'start', mi: G.missionIndex, cp: G.checkpoint, roster: net.roster, fresh: false, dif: G.difficulty });
+    peer.conn.send({ t: 'start', mi: G.missionIndex, cp: G.checkpoint, roster: net.roster, fresh: false, dif: G.difficulty, ...customOf() });
     peer.conn.send({ t: 'fx', l: [{ t: 'tp', x: spot.x, z: spot.z }] });
     feed(peer.name + ' dropped in');
   }
@@ -261,6 +265,10 @@ function flush() {
 // ------------------------------------------------------------------ client side
 
 function onHostMessage(m) {
+  // Custom missions arrive with the message; mission indices can differ between players, so
+  // resolve the host's mission by id.
+  if (m.cm) registerCustom(m.cm, false);
+  if (m.mid && ALL[m.mi]?.id !== m.mid) { const i = ALL.findIndex(x => x.id === m.mid); if (i >= 0) m.mi = i; }
   if (m.t === 'welcome') {
     net.myId = m.id; G.local.id = m.id; net.roster = m.roster;
     net.status = m.midMission ? 'Mission in progress. You\'ll drop in at the next checkpoint.' : 'Connected. Waiting for the host to deploy…';

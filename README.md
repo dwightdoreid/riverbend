@@ -19,12 +19,12 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 434 scripted solo checks (missions 01–20, phase 4–5 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 466 scripted solo checks (missions 01–20, phase 4–5 features + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
-python3 tools/coop_test.py                   # 45 co-op checks: host + client windows
+python3 tools/coop_test.py                   # 51 co-op checks: host + client windows
 python3 tools/smoke_test.py --screenshot shot.png
-python3 tools/par_times.py                   # measure every mission with an autopilot and suggest par times (~15 min)
+python3 tools/par_times.py                   # measure every mission with an autopilot and suggest par times (~15 min); or name ids, e.g. ops01
 ```
 
 The test opens `index.html?autotest=1`, which loads `tools/autotest.js`. That script plays both missions through the real input paths and menu buttons:
@@ -237,6 +237,33 @@ off the ground, fireballs with debris, smoke and scorch marks, charred machine w
 smoke and sink away (also on co-op clients), camera shake, a muzzle-flash light (created once at
 startup so the light count never changes) and ejected casings. Counts scale with the Graphics
 setting (Low: about 40%, no casings). `&only=p4c` runs these checks alone.
+
+### Special Ops (after the campaign)
+Finishing mission 20 unlocks **Special Ops** in the menu (`SPECIAL` in `src/missions/index.js`; `ALL` =
+campaign + Special Ops, which is what mission indices refer to). These missions don't unlock campaign
+missions or have a "next mission". The campaign stays fully solo-playable.
+- **Operations** (solo or co-op). **OP-1 Open Point** (`ops01_open_point.js`, Kelso Street): a cable
+  fault on Section 2 of Feeder A. Isolate it at both ends (SW1, SW2, locked), prove it dead, earth both
+  ends, then restore Section 1 (CB-A) and back-feed Section 3 from Feeder B through the normally-open
+  point. Switching nodes can carry a `fault`: closing onto it trips back open with a flash (an isolator
+  also jams). A second earth may go on an already-earthed section.
+- **Squad Ops** (co-op only, 2–4 players; deploy is locked in solo). **SQ-1 Dual Control**
+  (`sq01_dual_control.js`, control floor): the `twokey` objective, where two *different* players hold E at
+  a pair's two `keypanel` props at the same time for `time` seconds; letting go unwinds it. The three
+  pairs are at opposite ends, the north bays, and the master console.
+- **Custom**: JSON missions imported from a file, checked by `src/game/custom.js` (see
+  [docs/CUSTOM_MISSIONS.md](docs/CUSTOM_MISSIONS.md) and the sample in `docs/custom-missions/`). They're
+  saved in the browser, and in co-op the host sends them to clients with the briefing (`cm` and `mid` in
+  the brief/start/welcome messages). The `?fps=1` readout shows your x, z for authoring.
+`&only=p6` runs these checks alone.
+
+### Controller
+`src/gamepad.js` polls the first standard-mapping gamepad once per frame. Left stick moves (analog;
+click to sprint), right stick looks (squared response, slowed when aiming; click for the light), RT
+fires, LT aims, A interacts (hold), B crouches, X reloads, Y cycles weapons, LB throws a frag, RB
+pings, and the D-pad is next weapon / smoke / EMP / turret. Start pauses. In menus the D-pad or stick
+moves focus, A presses, B goes back, and Start deploys or resumes. Hits rumble the pad. Look speed
+uses the Look setting; Invert Y is in settings. Controller players skip mouse capture.
 
 ### Squad features (phase 5)
 - **Damage direction** (`src/ui/hud.js`): up to four red indicators around the crosshair, one per recent

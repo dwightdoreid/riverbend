@@ -1,0 +1,59 @@
+{
+  "title": "Night Shift",
+  "author": "Riverbend sample",
+  "level": "riverbend",
+  "environment": "night",
+  "description": "Three data drives, one yard, and a few machines that didn't get the memo.",
+  "briefing": "LODESTAR left backup drives in three service terminals around Riverbend. Collect all three, hold the gate while Mara pulls the data, then get out.",
+  "tip": "Hold E at each terminal. Your flashlight is F.",
+  "loadout": ["rifle", "shotgun", "pistol"],
+  "smokes": 1,
+  "par": 300,
+  "spawns": [[0, 35, 0], [2.5, 35, 0], [-2.5, 35, 0], [5, 35, 0]],
+  "props": [
+    { "id": "driveA", "type": "terminal", "at": [-32, 8], "style": "amber" },
+    { "id": "driveB", "type": "terminal", "at": [7.7, 24], "style": "amber" },
+    { "id": "driveC", "type": "terminal", "at": [-10, -14], "style": "amber" },
+    { "id": "gate", "type": "extraction", "at": [0, 35] }
+  ],
+  "pickups": [[-20, 20, "ammo"], [10, 0, "med"], [-28, -10, "ammo"]],
+  "enemies": [
+    { "type": "sentry", "at": [-23, 11], "patrol": [-31, 18] },
+    { "type": "sentry", "at": [-17, -29], "patrol": [-8, -25] },
+    { "type": "skimmer", "at": [21, 12], "patrol": [28, 18] },
+    { "type": "sentry", "at": [-10, -1], "patrol": [-10, -11] }
+  ],
+  "onStart": [
+    { "do": "radio", "who": "Mara · Ops", "text": "Three drives, Kestrel. West crate, the core terminal and the south bay." }
+  ],
+  "objectives": [
+    {
+      "type": "collect", "name": "01 / Collect the drives", "sub": "Three service terminals",
+      "targets": ["driveA", "driveB", "driveC"], "action": "Pull the drive", "time": 2,
+      "onComplete": [
+        { "do": "radio", "who": "Mara · Ops", "text": "That's all three. Get to the gate and hold while I copy them." },
+        { "do": "checkpoint", "name": "Drives collected" }
+      ]
+    },
+    {
+      "type": "hold", "name": "02 / Hold the gate", "sub": "While Mara copies the data", "target": "gate", "radius": 6, "time": 30,
+      "onStart": [
+        { "do": "spawn", "alert": "gate", "feed": "Machines converge on the gate", "enemies": [
+          { "type": "sentry", "at": [-20, -30] }, { "type": "skimmer", "at": [20, -30] }, { "type": "sentry", "at": [0, -32] }
+        ] }
+      ],
+      "onComplete": [
+        { "do": "radio", "who": "Mara · Ops", "text": "Copied. Nice work." },
+        { "do": "wait", "time": 2 },
+        { "do": "win" }
+      ]
+    }
+  ],
+  "triggers": [
+    { "id": "two-drives", "when": { "collected": 2 }, "do": [
+      { "do": "spawn", "alert": "driveC", "feed": "A Bulwark heads for the last terminal", "enemies": [{ "type": "bulwark", "at": [-30, -28] }] }
+    ] }
+  ],
+  "success": "Three drives, copied and out. Riverbend's quieter tonight.",
+  "failure": "Take the drives one at a time, and hold the gate together."
+}

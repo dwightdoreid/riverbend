@@ -209,6 +209,26 @@ def main():
         client.key('keydown', 'e'); host.wait_sim(3.4); client.key('keyup', 'e')
         check('tie -> first vote wins; both get the same ending', client.wait_for(f"{G}.status === 'won' && {G}.ending === 'restore'", 40) and host.js(f"{G}.ending") == 'restore', str(host.js(f"JSON.stringify({G}.objState.votes)")) + ' ' + str(client.js(f"{G}.ending")))
 
+        # Squad Op (two-key): one key alone does nothing; both together turn it.
+        host.mod('/src/game/flow.js', "return import('/src/missions/index.js').then(x => { m.selectMission(x.ALL.findIndex(q => q.id === 'sq01')); return true; })")
+        check('Squad Op deploys with a squad of 2', host.js("!document.getElementById('startBtn').disabled") is True)
+        host.mod('/src/game/flow.js', "m.deploy(); return true")
+        check('both in the Squad Op', client.wait_for(f"{G}.status === 'playing' && {G}.mission.id === 'sq01'") and host.js(f"{G}.players.length") == 2)
+        host.js(f"{G}.local.health = 1e6; for (const e of {G}.enemies) {{ e.dead = true; e.g.visible = false; }}")
+        host.js(f"{G}.local.pos.set(-28, 0, 8.6)")
+        client.js(f"{G}.local.pos.set(28, 0, 8.6)")
+        host.wait_for(f"(() => {{ const p = {G}.players.find(q => !q.local); return Math.hypot(p.pos.x - 28, p.pos.z - 8.6) < .5; }})()")
+        host.key('keydown', 'e'); host.wait_sim(2)
+        check('one key alone does not turn', host.js(f"{G}.objective") == 0 and host.js(f"{G}.objState.hold") == 0 and host.js(f"{G}.props.kW.style") == 'held')
+        client.key('keydown', 'e'); host.wait_sim(4); host.key('keyup', 'e'); client.key('keyup', 'e')
+        check('two players, two keys -> the pair turns', host.wait_for(f"{G}.objective === 1") and client.wait_for(f"{G}.objective === 1 && {G}.props.kE.style === 'turned'"), host.js(f"{G}.objState.hold"))
+
+        # Custom mission: the host imports it; the client gets it with the briefing.
+        host.mod('/src/game/custom.js', "return fetch('docs/custom-missions/sample_mission.json').then(r => r.text()).then(t => { m.registerCustom(t, false); return import('/src/game/flow.js').then(f => import('/src/missions/index.js').then(x => { f.selectMission(x.ALL.findIndex(q => q.id === 'cu-night-shift')); return true; })); })")
+        check('client receives the host\'s custom mission', client.wait_for(f"{G}.status === 'briefing' && {G}.mission.id === 'cu-night-shift'"), client.js(f"{G}.mission.id"))
+        host.mod('/src/game/flow.js', "m.deploy(); return true")
+        check('both play the custom mission', client.wait_for(f"{G}.status === 'playing' && {G}.mission.id === 'cu-night-shift' && !!{G}.props.driveA"))
+
         # Leave and rejoin mid-mission: drop in at the next checkpoint.
         client.mod('/src/net/net.js', "return m.leave().then(() => true)")
         check('client leaves cleanly', host.wait_for(f"{G}.net.roster.length === 1 && {G}.players.length === 1") and client.js(f"{G}.net.role") == 'solo')

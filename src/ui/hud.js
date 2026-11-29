@@ -15,6 +15,7 @@ import { liveAt } from '../game/switching.js';
 import { windVec } from '../game/weather.js';
 import { DETECT_FULL } from '../game/stealth.js';
 import { PING_COLORS } from '../game/ping.js';
+import { rumble } from '../gamepad.js';
 
 const ui = { toastLeft: 0, hitLeft: 0, damageFlash: 0, objKey: '' };
 
@@ -47,7 +48,7 @@ export function showHit(kill) {
 const hits = [];                      // { src: Vector3, t: seconds left, k: 0..1 intensity }
 const HIT_TIME = 1.8;
 export function showDamage(p, source) {
-  shake(.3);   // runs for the local player on host and clients alike
+  shake(.3); rumble(.55, 140);   // runs for the local player on host and clients alike
   ui.damageFlash = .7;
   if (source) {
     let h = hits.find(x => x.t > 0 && x.src.distanceTo(source) < 4);
