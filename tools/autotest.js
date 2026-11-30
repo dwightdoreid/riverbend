@@ -43,7 +43,12 @@ function teleport(x, z, yaw = 0) { G.local.pos.set(x, 0, z); G.local.yaw = yaw; 
 
 async function mission01() {
   await frames(5);
-  check('boots to briefing', S().status === 'briefing' && S().mission === 'm01', S().status);
+  const Menu = await import('../src/ui/menu.js');
+  check('boots to the main menu', window.__bootView === 'main', window.__bootView);
+  Menu.showMainMenu(); await frames(2);   // (spawn checks may have run since boot)
+  check('main menu: progress and Start campaign', /Start campaign/.test(document.getElementById('continueBtn')?.textContent ?? '') && /0 \/ 20/.test(document.getElementById('briefing').textContent), document.getElementById('continueBtn')?.textContent);
+  await click('continueBtn');
+  check('Continue -> mission 01 briefing', S().status === 'briefing' && S().mission === 'm01' && Menu.menuView() === 'briefing', S().status);
   check('enemies spawned', S().enemies.length === 8, S().enemies.length);
 
   await click('startBtn');
@@ -1445,8 +1450,25 @@ async function phase5() {
   check('log recovered: saved, plays on the radio, shard goes dim', Pr.logsFound().includes('m01') && lf.style === 'found' && G.local.interaction?.name.startsWith('Replay'), Pr.logsFound().join() + ' ' + lf.style);
   flow.pause(); flow.selectMission(1); await frames(3);
   await click('missionsBtn');
-  check('menu: Logs button and the mission card mark', /Logs \(\d+\/20\)/.test(document.getElementById('logsBtn')?.textContent ?? '') && /▣ LOG/.test(document.querySelector('[data-mission="m01"] .pips')?.textContent ?? ''), document.getElementById('logsBtn')?.textContent);
-  await click('missionsBtn'); void n0;
+  const mark = /▣ LOG/.test(document.querySelector('[data-mission="m01"] .pips')?.textContent ?? '');
+  await click('missionsBtn'); (await import('../src/ui/menu.js')).showMainMenu(); await frames(2);
+  check('menu: Logs button (main menu) and the mission card mark', /Logs \(\d+\/20\)/.test(document.getElementById('logsBtn')?.textContent ?? '') && mark, document.getElementById('logsBtn')?.textContent);
+  void n0;
+
+  // Main menu from anywhere: briefing (Esc / button), pause (Quit, confirmed), scorecard.
+  const Menu = await import('../src/ui/menu.js');
+  flow.selectMission(2); await frames(3);
+  key('keydown', 'Escape'); key('keyup', 'Escape'); await frames(2);
+  check('main menu: Esc on a briefing goes back to it', Menu.menuView() === 'main' && S().status === 'briefing');
+  flow.selectMission(2); await frames(3); await click('mainMenuBtn');
+  check('main menu: the briefing\'s Main menu button', Menu.menuView() === 'main');
+  flow.selectMission(2); await frames(3); await click('startBtn'); godMode(); await frames(3);
+  flow.pause(); await frames(2); await click('quitBtn');
+  check('main menu: Quit asks to confirm first', S().status === 'paused' && /Click again/.test(document.getElementById('quitBtn').textContent), document.getElementById('quitBtn').textContent);
+  await click('quitBtn');
+  check('main menu: confirmed quit ends the run', Menu.menuView() === 'main' && S().status === 'briefing' && !!document.getElementById('continueBtn'), S().status);
+  flow.selectMission(0); await frames(3); await click('startBtn'); godMode(); await frames(3); flow.finish(false); await frames(2); await click('mainMenuBtn');
+  check('main menu: from the scorecard too', Menu.menuView() === 'main' && S().status === 'briefing');
 
   // Sensor cones are a Recruit aid; sensor lights show alert state on every difficulty.
   const Dif = await import('../src/game/difficulty.js');
@@ -1516,10 +1538,11 @@ async function phase6() {
   const { ALL, CAMPAIGN } = await import('../src/missions/index.js');
   const sub = () => document.getElementById('objectiveSub').textContent;
   const at = (prop, part = 'handle') => { const q = G.props[prop][part === 'lock' ? 'lockAt' : part === 'test' ? 'pos' : 'handle']; teleport(q.x, q.z, 0); };
+  const Menu = await import('../src/ui/menu.js');
   Pr.resetProgress();
-  flow.selectMission(0); await frames(3);
+  Menu.showMainMenu(); await frames(2);
   check('Special Ops hidden until the campaign is done', !document.getElementById('specialBtn'));
-  Pr.unlockAll(21); flow.selectMission(0); await frames(3);
+  Pr.unlockAll(21); Menu.showMainMenu(); await frames(2);
   check('...and shown after mission 20', !!document.getElementById('specialBtn'));
   await click('specialBtn');
   check('Special Ops list: Operations and Squad Ops', !!document.querySelector('[data-mission="ops01"]') && /SQUAD OPS/.test(document.getElementById('missionList').textContent));
@@ -1557,7 +1580,7 @@ async function phase6() {
   const bad = JSON.parse(sample); bad.level = 'moonbase'; bad.objectives[0].targets.push('nope'); bad.enemies.push({ type: 'core', at: [0, 0] });
   const be = Cu.checkCustom(JSON.stringify(bad)).errors ?? [];
   check('custom: problems come back as readable errors', be.some(e => /level: unknown level "moonbase"/.test(e)) && be.some(e => /no prop "nope"/.test(e)) && be.some(e => /enemies\[4\]\.type/.test(e)) && /Not valid JSON/.test(Cu.checkCustom('{oops').errors?.[0] ?? ''), be.slice(0, 3).join(' | '));
-  flow.selectMission(0); await frames(3); await click('specialBtn');
+  Mn.showMainMenu(); await frames(2); await click('specialBtn');
   Mn.importCustomText(JSON.stringify(bad)); await frames(1);
   check('custom: a bad file shows its errors under the import button', /That mission has problems/.test(document.getElementById('importErrors')?.textContent ?? ''));
   check('custom: importing the sample adds it to the list', !Mn.importCustomText(sample).errors && ALL.some(m => m.id === 'cu-night-shift'));
@@ -1570,13 +1593,14 @@ async function phase6() {
   check('custom: collect objective done (all three drives)', S().objective === 1 && G.checkpoint?.name === 'Drives collected', S().objective + ' ' + G.objState.collected.size);
   teleport(0, 34); G.objState.hold = 29.5; await waitSim(3.5);
   check('custom: hold the gate -> mission won', S().status === 'won', S().status);
-  Cu.removeCustom('cu-night-shift'); flow.selectMission(0); await frames(3); await click('specialBtn');
+  Cu.removeCustom('cu-night-shift'); Mn.showMainMenu(); await frames(2); await click('specialBtn');
   check('custom: removed from the list', !document.querySelector('[data-mission="cu-night-shift"]'));
   flow.selectMission(0); await frames(3); await click('startBtn'); await frames(3);   // leave a mission running for the final mouse check
   void CAMPAIGN;
 }
 
 async function run() {
+  window.__bootView = (await import('../src/ui/menu.js')).menuView();
   G.simSteps = 6;
   try { localStorage.removeItem('riverbend.progress.v1'); } catch { /* ignore */ }
   document.getElementById('quality').value = 'low';

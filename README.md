@@ -19,7 +19,7 @@ No build step, no npm. Three.js r160 is bundled in `vendor/`.
 ## Test it
 
 ```bash
-python3 tools/smoke_test.py                  # 466 scripted solo checks (missions 01–20, phase 4–5 features + spawn safety) in headless Chrome
+python3 tools/smoke_test.py                  # 473 scripted solo checks (missions 01–20, phase 4–6 features, menus + spawn safety) in headless Chrome
 python3 tools/smoke_test.py --url-args "&only=m11"   # just one mission's checks (m03–m20), much faster
 python3 tools/smoke_test.py --url-args "&only=spawns" # every mission: spawns clear + player can walk away
 python3 tools/coop_test.py                   # 51 co-op checks: host + client windows
@@ -237,6 +237,13 @@ off the ground, fireballs with debris, smoke and scorch marks, charred machine w
 smoke and sink away (also on co-op clients), camera shake, a muzzle-flash light (created once at
 startup so the light count never changes) and ejected casings. Counts scale with the Graphics
 setting (Low: about 40%, no casings). `&only=p4c` runs these checks alone.
+
+### Main menu
+The game opens on a main menu (`showMainMenu` in `src/ui/menu.js`) showing campaign progress, medals
+and LODESTAR logs. Its buttons are Continue (your furthest mission), Campaign, Special Ops, Logs and
+Co-op. Every briefing has a Main menu button (Esc or the controller's B does the same), the
+scorecard has one, and the pause menu has Quit to main menu, which needs a second click to confirm
+because the run since the last checkpoint is lost. Co-op clients get "Leave and quit" instead.
 
 ### Special Ops (after the campaign)
 Finishing mission 20 unlocks **Special Ops** in the menu (`SPECIAL` in `src/missions/index.js`; `ALL` =

@@ -11,12 +11,14 @@ import { net, isHost, isClient, inCoop, hostGame, joinGame, leave, onNetChange, 
 import { chosenLoadout, cycleSlot, fixedSlots, unlockedGuns } from '../game/loadout.js';
 import { LOGS } from '../missions/logs.js';
 import { LOG_COUNT, logTitle } from '../game/logs.js';
-import { logsFound, specialUnlocked } from '../game/progress.js';
+import { logsFound, specialUnlocked, campaignDone, continueIndex, medalCount } from '../game/progress.js';
 import { registerCustom, removeCustom } from '../game/custom.js';
 import { WEAPONS } from '../game/weapons.js';
 
 const transportKind = new URLSearchParams(location.search).get('net') === 'local' ? 'local' : 'peer';
 let lastMenu = null;   // re-render function for the current menu state
+let view = 'main';     // which screen the menu shows: main, briefing, pause, finish
+export const menuView = () => view;
 
 function showScreen() {
   document.body.classList.remove('playing');
@@ -136,7 +138,37 @@ function medalRow(m, earned, fresh = []) {
 }
 const waitingButton = { label: 'Waiting for host…', primary: true, disabled: true, id: 'waitBtn' };
 
+// ------------------------------------------------------------------ main menu
+
+/** The main menu: title, campaign progress, and the way into everything else. */
+export function showMainMenu() {
+  view = 'main';
+  showScreen();
+  for (const id of ['missionList', 'coopPanel', 'scorecard']) $(id).classList.add('hidden');
+  $('menuEyebrow').textContent = 'Calder Valley · field recovery';
+  $('menuTitle').innerHTML = 'RIVERBEND<br><span>BLACKSTART.</span>';
+  $('menuText').textContent = 'Take the valley\'s power back from LODESTAR, and from whoever is really behind it.';
+  const done = campaignDone(), next = CAMPAIGN[continueIndex()];
+  $('briefing').innerHTML = '<div class="progress-row"><div><b>' + done + ' / 20</b><span>CAMPAIGN</span></div><div><b>' + medalCount() + ' / 80</b><span>MEDALS</span></div><div><b>' + logsFound().length + ' / ' + LOG_COUNT + '</b><span>LODESTAR LOGS</span></div></div>'
+    + (specialUnlocked() ? '<p class="difficulty-note">Special Ops unlocked: Operations, Squad Ops and custom missions.</p>' : '');
+  $('briefing').classList.remove('hidden');
+  lastMenu = () => buttons([
+    isClient() ? waitingButton : { label: done === 0 ? 'Start campaign' : done >= 20 ? 'Campaign complete · replay ' + next.number : 'Continue · ' + next.number + ' ' + next.title, primary: true, id: 'continueBtn', onClick: () => selectMission(continueIndex()) },
+    !isClient() && { label: 'Campaign', id: 'missionsBtn', onClick: () => toggleMissionList() },
+    specialButton(), logsButton(), coopButton(),
+  ]);
+  lastMenu();
+}
+/** Leave whatever's happening (a mission, a scorecard) and go to the main menu. */
+export function toMainMenu() {
+  if (G.status !== 'briefing' && !isClient()) selectMission(G.missionIndex);   // ends the run; the level stays as the backdrop
+  else if (isClient() && G.status !== 'briefing') { G.status = 'briefing'; G.overlay = false; }
+  showMainMenu();
+}
+const mainMenuButton = () => ({ label: '‹ Main menu', id: 'mainMenuBtn', onClick: toMainMenu });
+
 export function showBriefing(m) {
+  view = 'briefing';
   const b = m.briefing;
   showScreen();
   $('menuEyebrow').textContent = b.eyebrow;
@@ -154,7 +186,7 @@ export function showBriefing(m) {
     isClient() ? waitingButton
       : m.special === 'squad' && !(isHost() && net.roster.length >= 2) ? { label: 'Squad Op: host a co-op game (2+ players)', primary: true, disabled: true, id: 'startBtn' }
       : { label: isHost() ? 'Deploy squad (' + net.roster.length + ')' : (b.deploy ?? 'Deploy'), primary: true, onClick: deploy },
-    missionsButton(), specialButton(), logsButton(), coopButton(),
+    mainMenuButton(), missionsButton(), coopButton(),
   ]);
   lastMenu();
 }
@@ -242,6 +274,7 @@ export function showPlaying() {
 }
 
 export function showPause() {
+  view = 'pause';
   showScreen();
   $('coopPanel').classList.add('hidden');
   $('menuEyebrow').textContent = G.mission.briefing.eyebrow + (inCoop() ? ' / menu' : ' / paused');
@@ -253,12 +286,27 @@ export function showPause() {
     { label: 'Resume mission', primary: true, onClick: resume },
     !isClient() && G.checkpoint && { label: 'Last checkpoint', id: 'retryBtn', onClick: retry },
     !isClient() && { label: 'Restart mission', id: 'restartBtn', onClick: restart },
+    quitButton(),
     inCoop() && coopButton(),
   ]);
   lastMenu();
 }
+// Quitting mid-mission loses the run, so it takes a second click to confirm.
+let quitArmed = false;
+function quitButton() {
+  return {
+    label: quitArmed ? (isClient() ? 'Leave the squad and quit? Click again' : 'Quit? Progress since the checkpoint is lost. Click again') : (isClient() ? 'Leave and quit to main menu' : 'Quit to main menu'),
+    id: 'quitBtn',
+    onClick: () => {
+      if (!quitArmed) { quitArmed = true; lastMenu(); setTimeout(() => { if (quitArmed) { quitArmed = false; if (view === 'pause') lastMenu?.(); } }, 4000); return; }
+      quitArmed = false;
+      if (isClient()) leave().then(() => showMainMenu()); else toMainMenu();
+    },
+  };
+}
 
 export function showFinish(won) {
+  view = 'finish';
   const m = G.mission, r = won ? (m.endings?.[G.ending] ?? m.success) : m.failure, p = G.local, s = p.stats, total = m.objectives.length;
   const kills = G.players.reduce((n, q) => n + q.stats.kills, 0);
   showScreen();
@@ -283,12 +331,12 @@ export function showFinish(won) {
     else if (won) buttons([
       hasNextMission() && { label: 'Next mission', primary: true, id: 'nextBtn', onClick: nextMission },
       { label: 'Replay mission', primary: !hasNextMission(), id: 'replayBtn', onClick: restart },
-      missionsButton(), inCoop() && coopButton(),
+      mainMenuButton(), missionsButton(), inCoop() && coopButton(),
     ]);
     else buttons([
       G.checkpoint && { label: 'Retry from checkpoint', primary: true, id: 'retryBtn', onClick: retry },
       { label: 'Restart mission', primary: !G.checkpoint, id: 'restartBtn', onClick: restart },
-      missionsButton(), inCoop() && coopButton(),
+      mainMenuButton(), missionsButton(), inCoop() && coopButton(),
     ]);
   };
   lastMenu();

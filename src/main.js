@@ -28,6 +28,8 @@ import { setupInput, sampleInput, settings } from './input.js';
 import { updatePings } from './game/ping.js';
 import { pollGamepad, pad } from './gamepad.js';
 import { loadStoredCustom } from './game/custom.js';
+import { continueIndex } from './game/progress.js';
+import { showMainMenu } from './ui/menu.js';
 import { setupGraphics, updateGraphics } from './game/graphics.js';
 
 fetch('vendor/LICENSE-three.txt').then(r => r.text()).then(t => { $('license').textContent = t; }).catch(() => {});
@@ -36,7 +38,7 @@ fetch('vendor/LICENSE-three.txt').then(r => r.text()).then(t => { $('license').t
 G.local = createPlayer({ id: 0, name: 'You', local: true });
 G.players.push(G.local);
 
-selectMission(0);
+selectMission(continueIndex()); showMainMenu();   // the level you'd continue with is the backdrop
 
 // Menu and settings (menu action buttons are rendered by ui/menu.js).
 $('pauseBtn').onclick = pause;

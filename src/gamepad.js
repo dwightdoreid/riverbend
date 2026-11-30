@@ -17,6 +17,7 @@ import { deployTurret } from './game/turrets.js';
 import { pause, resume } from './game/flow.js';
 import { ping } from './game/ping.js';
 import { say } from './ui/hud.js';
+import { menuView, showMainMenu } from './ui/menu.js';
 
 const DEAD = .18;                    // stick dead zone
 const LOOK = 2.8;                    // radians per second at full deflection (times sensitivity)
@@ -71,7 +72,7 @@ function menuInput(g, pressed, dt) {
   else menuHeld = 0;
   if (pressed(B.A)) { const f = document.activeElement; if (f?.matches?.('#screen button')) f.click(); else moveFocus(0, 1); }
   if (pressed(B.START)) { if (G.status === 'paused' || G.overlay) resume(); else document.getElementById('startBtn')?.click(); }
-  if (pressed(B.B)) { const back = ['missionList', 'coopPanel'].map(id => $(id)).find(el => el && !el.classList.contains('hidden')); if (back) back.classList.add('hidden'), $('briefing').classList.toggle('hidden', G.status !== 'briefing'); else if (G.status === 'paused') resume(); }
+  if (pressed(B.B)) { const back = ['missionList', 'coopPanel'].map(id => $(id)).find(el => el && !el.classList.contains('hidden')); if (back) back.classList.add('hidden'), $('briefing').classList.toggle('hidden', G.status !== 'briefing'); else if (G.status === 'paused') resume(); else if (G.status === 'briefing' && menuView() === 'briefing') showMainMenu(); }
 }
 
 // ------------------------------------------------------------------ play

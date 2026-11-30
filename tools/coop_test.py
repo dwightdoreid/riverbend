@@ -81,6 +81,7 @@ def main():
             p.cdp.call('Emulation.setFocusEmulationEnabled', enabled=True)
             p.wait_for('window.gameReady === true')
             p.js(SETUP)
+            p.mod('/src/game/flow.js', "m.selectMission(0); return true")   # from the main menu to mission 1's briefing
 
         # Lobby.
         code = host.mod('/src/net/net.js', "return m.hostGame('Alpha', 'local')")

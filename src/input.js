@@ -11,6 +11,7 @@ import { pause } from './game/flow.js';
 import { say } from './ui/hud.js';
 import { ping } from './game/ping.js';
 import { pad } from './gamepad.js';
+import { menuView, showMainMenu } from './ui/menu.js';
 
 const keys = new Set();
 export const settings = { sensitivity: 1 };
@@ -113,7 +114,7 @@ export function setupInput() {
   document.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
     if (e.target.matches?.('input,select')) return;
-    if (k === 'escape') { if (playing()) pause(); return; }
+    if (k === 'escape') { if (playing()) pause(); else if (G.status === 'briefing' && menuView() === 'briefing' && $('missionList').classList.contains('hidden')) showMainMenu(); return; }
     if (!playing() || (e.ctrlKey && k !== 'control') || e.metaKey || e.altKey) return;
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'control'].includes(k)) e.preventDefault();
     keys.add(k);

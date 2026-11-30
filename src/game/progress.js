@@ -23,6 +23,10 @@ export const unlockedCount = () => DEV_UNLOCK_ALL && !AUTOTEST ? Infinity : prog
 export const bestTime = id => progress.best[id]?.time ?? null;
 
 export const medalsFor = id => progress.medals?.[id] ?? [];
+/** Real campaign progress (ignores DEV_UNLOCK_ALL): missions completed, and where to continue. */
+export const campaignDone = () => Math.min(20, progress.unlocked - 1);
+export const continueIndex = () => Math.min(19, progress.unlocked - 1);
+export const medalCount = () => Object.values(progress.medals ?? {}).reduce((n, l) => n + l.length, 0);
 
 /** LODESTAR log fragments found (mission ids). */
 export const logsFound = () => progress.logs ?? [];
